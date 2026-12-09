@@ -53,11 +53,20 @@ db.exec(`
   );
 `);
 
+// v2.1: guest accounts. Added with ALTER so old databases keep working.
+if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'is_guest')) {
+  db.exec('ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0');
+}
+
 export const q = {
   userByName: db.prepare('SELECT * FROM users WHERE username = ?'),
   userById: db.prepare('SELECT * FROM users WHERE id = ?'),
   userByTag: db.prepare('SELECT * FROM users WHERE player_tag = ?'),
   insertUser: db.prepare('INSERT INTO users (username, player_tag, pass_hash, created_at) VALUES (?, ?, ?, ?)'),
+  insertGuest: db.prepare("INSERT INTO users (username, player_tag, pass_hash, created_at, is_guest) VALUES (?, ?, 'guest', ?, 1)"),
+  upgradeGuest: db.prepare('UPDATE users SET username = ?, pass_hash = ?, is_guest = 0 WHERE id = ? AND is_guest = 1'),
+  // A guest who is logged out everywhere (or whose 7-day session ran out) can never come back, so remove them.
+  purgeGuests: db.prepare('DELETE FROM users WHERE is_guest = 1 AND created_at < ? AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = users.id)'),
   setPass: db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?'),
   setBreed: db.prepare('UPDATE users SET breed = ? WHERE id = ?'),
   addStats: db.prepare('UPDATE users SET wins = wins + ?, kills = kills + ?, matches = matches + 1 WHERE id = ?'),

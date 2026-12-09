@@ -114,6 +114,14 @@ export class Hub {
     c.lobby?.broadcast();
   }
 
+  renameUser(userId, username) {
+    const c = this.clients.get(userId);
+    if (!c) return;
+    c.user.username = username;
+    c.lobby?.broadcast();
+    this.notifyPresence(userId);
+  }
+
   // ---------- messages ----------
   handle(c, m) {
     if (m.t === 'ping') return c.send({ t: 'pong', n: Number(m.n) || 0 });

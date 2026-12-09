@@ -1,4 +1,4 @@
-# 🐾💦 Cat Royale v2
+# 🐾💦 Cat Royale v2.1
 
 An online, cartoon-style first-person **battle royale** where the players are **cats** and the weapons are **water guns**.
 10 cats drop into a forest, and the last dry cat wins. It's solo only: everyone fights everyone, friends included.
@@ -7,7 +7,7 @@ An online, cartoon-style first-person **battle royale** where the players are **
 
 - **10 cats per match.** Play with any number of friends (1–10). Bots fill the empty seats.
 - **Respawn mode with a 👑 Cat King:** every cat has **5 lives** ❤️❤️❤️❤️❤️. When you're soaked you come back 3–5 seconds later (3 s the first time, up to 5 s for your last life) with a Squirt Pistol and a 3-second spawn shield (the shield ends if you shoot). The match ends after 7 minutes, or earlier when only one cat has lives left. The cat with the **most soaks** becomes the **Cat King**, shown in the middle of the screen at the end. The current king wears a crown on their name tag, and the HUD shows who it is. When you're soaked on a phone, a 🏠 Lobby button stays at the top of the screen so you can always leave.
-- **5 breeds**, each with its own look and perk:
+- **8 breeds**, each with its own look and perk:
   | Breed | Dry meter (HP) | Speed | Perk |
   |---|---|---|---|
   | Tabby | 100 | 100% | Balanced |
@@ -15,6 +15,9 @@ An online, cartoon-style first-person **battle royale** where the players are **
   | Persian | 125 | 90% | Fluffy tank |
   | Maine Coon | 110 | 96% | +50% water reserve, bigger |
   | Sphynx | 90 | 106% | 40% faster reload, +30% healing |
+  | Bengal | 95 | 110% | Leopard spots, 15% faster reload |
+  | Ragdoll | 115 | 94% | Fluffy, +40% healing |
+  | Black Cat | 88 | 108% | Smallest cat, hardest to hit |
 - **Water guns:** Squirt Pistol, Splash Rifle (auto), Super Soaker (shotgun), Hydro Sniper (scope), and Balloon Lobber (splash damage). Each gun has a see-through tank that shows how much water is left.
 - **Water:** guns get filled at **rivers**. Stand in the water and press **R** to fill up for free, and your reserve tops up on its own. **Water bottles** found as loot let you carry spare water.
 - **Healing treats:** 🐟 Fish Treat (+20), 🥫 Tuna Can (+50), 🍪 Catnip Cookie (+30 and a speed boost).
@@ -27,6 +30,8 @@ An online, cartoon-style first-person **battle royale** where the players are **
   | 🌼 Sunny Meadow | Open flower fields with small groves (sniper heaven) |
 - **Bath Storm:** a slowly shrinking circle in 5 phases. Cats outside it get soaked. It waits 75 s before the first shrink, and the storm alone takes up to about 8 minutes to close completely.
 - **Hit direction:** when someone soaks you, a red arrow around the crosshair points at them and keeps pointing as you turn. The left or right screen edge glows with ◀ / ▶, or the bottom glows with "▼ behind".
+- **Play as Guest:** one click, no sign-up. You get a random name (like `Guest_Mochi4821`), can use Quick Play, lobbies and friends, and can save the account later (⚙️ Account → pick a username and password) to keep your stats. A guest who logs out is gone for good.
+- **Password box** shows what you type, with a 🙈 Hide button. Sign-up needs the password only once.
 - **Accounts & friends:** unlimited sign-ups (see *Account verification* below), login, a unique Player ID (`CAT-XXXXXX`), a friend list with requests and online status, and lobby invites.
 - **Lobbies:** private lobbies with a code, a host who can start the match, kick players and pick the bot difficulty (easy/normal/hard). There's also public Quick Play.
 - **Server-authoritative:** the server simulates every water blob, hit, pickup, reload and the zone, and it checks player movement for speed hacks.

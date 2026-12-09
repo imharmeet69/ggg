@@ -56,18 +56,29 @@ export function makeCat(breedId, opts = {}) {
   const body = toon(c.body), dark = toon(c.dark), belly = toon(c.belly);
   const isSiamese = breedId === 'siamese', isPersian = breedId === 'persian';
   const isCoon = breedId === 'mainecoon', isSphynx = breedId === 'sphynx', isTabby = breedId === 'tabby';
-  const pointMat = isSiamese ? dark : body;
+  const isBengal = breedId === 'bengal', isRagdoll = breedId === 'ragdoll', isBlack = breedId === 'blackcat';
+  const pointMat = isSiamese || isRagdoll ? dark : body;
 
   // torso (upright, cartoon style)
   const torso = part(sphere(0.36), body, 0, 0.72, 0, rig);
   torso.scale.set(1, 1.15, 0.85);
   const tummy = part(sphere(0.27), belly, 0, 0.68, -0.14, rig, 0);
   tummy.scale.set(1, 1.2, 0.6);
-  if (isPersian || isCoon) {
+  if (isPersian || isCoon || isRagdoll) {
     // fluffy ruff
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2;
-      part(sphere(0.14, 8, 6), isCoon ? belly : body, Math.cos(a) * 0.3, 0.98, Math.sin(a) * 0.24, rig, 0.02);
+      part(sphere(0.14, 8, 6), isCoon || isRagdoll ? belly : body, Math.cos(a) * 0.3, 0.98, Math.sin(a) * 0.24, rig, 0.02);
+    }
+  }
+  if (isBengal) {
+    // leopard spots on the body
+    const spots = [[0.2, 0.85, -0.2], [-0.22, 0.8, -0.18], [0.3, 0.62, 0.05], [-0.3, 0.6, 0.06], [0.12, 0.55, 0.26],
+      [-0.14, 0.75, 0.27], [0.05, 0.95, 0.25], [0.28, 0.82, 0.14], [-0.27, 0.9, 0.1], [0.0, 0.48, -0.2]];
+    for (const [x, y, z] of spots) {
+      const sp = part(sphere(0.055, 8, 6), dark, x, y, z, rig, 0);
+      sp.scale.set(1, 0.8, 0.45);
+      sp.lookAt(new THREE.Vector3(x * 3, y, z * 3));
     }
   }
   if (isTabby || isCoon) {
@@ -84,7 +95,10 @@ export function makeCat(breedId, opts = {}) {
   rig.add(head);
   const skull = part(sphere(0.32), isSiamese ? toon(0xd8c3a0) : body, 0, 0, 0, head);
   skull.scale.set(1.12, 0.95, 1);
-  if (isSiamese) { const mask = part(sphere(0.2), dark, 0, -0.05, -0.17, head, 0); mask.scale.set(1.2, 1, 0.7); }
+  if (isSiamese || isRagdoll) { const mask = part(sphere(0.2), dark, 0, -0.05, -0.17, head, 0); mask.scale.set(1.2, 1, 0.7); }
+  if (isBengal) for (const [x, y] of [[-0.14, 0.17], [0.14, 0.17], [0, 0.24], [-0.24, 0.02], [0.24, 0.02]]) {
+    const sp = part(sphere(0.04, 8, 6), dark, x, y, -0.26 + Math.abs(x) * 0.3, head, 0); sp.scale.set(1, 0.8, 0.5);
+  }
   if (isPersian) for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2;
     part(sphere(0.12, 8, 6), body, Math.cos(a) * 0.3, Math.sin(a) * 0.24, 0.05, head, 0.015);
@@ -108,7 +122,7 @@ export function makeCat(breedId, opts = {}) {
     part(sphere(0.015, 6, 4), eyeWhite, sx * 0.13 + 0.02, 0.09, -0.34, head, 0);
   }
   // whiskers
-  const wMat = new THREE.MeshBasicMaterial({ color: isSphynx ? 0xb07060 : 0x333333 });
+  const wMat = new THREE.MeshBasicMaterial({ color: isSphynx ? 0xb07060 : isBlack ? 0xdddddd : 0x333333 });
   for (const sx of [-1, 1]) for (let i = 0; i < 2; i++) {
     const w = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.32), wMat);
     w.rotation.z = Math.PI / 2 + sx * (0.12 - i * 0.22);
@@ -116,11 +130,11 @@ export function makeCat(breedId, opts = {}) {
     head.add(w);
   }
   // ears
-  const earSize = isSphynx ? 1.45 : isPersian ? 0.7 : isCoon ? 1.15 : 1;
+  const earSize = isSphynx ? 1.45 : isPersian ? 0.7 : isCoon ? 1.15 : isRagdoll ? 0.9 : 1;
   for (const sx of [-1, 1]) {
-    const ear = part(new THREE.ConeGeometry(0.12 * earSize, 0.26 * earSize, 4), isSiamese ? dark : body, sx * 0.19, 0.27, 0, head);
+    const ear = part(new THREE.ConeGeometry(0.12 * earSize, 0.26 * earSize, 4), isSiamese || isRagdoll ? dark : body, sx * 0.19, 0.27, 0, head);
     ear.rotation.z = -sx * 0.35; ear.rotation.y = Math.PI / 4;
-    const inner = part(new THREE.ConeGeometry(0.07 * earSize, 0.17 * earSize, 4), toon(0xffb3c4), sx * 0.19, 0.25, -0.04, head, 0);
+    const inner = part(new THREE.ConeGeometry(0.07 * earSize, 0.17 * earSize, 4), toon(isBlack ? 0x6a4a5a : 0xffb3c4), sx * 0.19, 0.25, -0.04, head, 0);
     inner.rotation.copy(ear.rotation);
     if (isCoon) { const tuft = part(new THREE.ConeGeometry(0.025, 0.14, 4), dark, sx * 0.25, 0.47, 0, head, 0); tuft.rotation.z = -sx * 0.35; }
   }
@@ -151,14 +165,14 @@ export function makeCat(breedId, opts = {}) {
   tail.position.set(0, 0.5, 0.28);
   rig.add(tail);
   const segs = 6;
-  const tailThick = isCoon || isPersian ? 1.9 : isSphynx ? 0.7 : 1;
+  const tailThick = isCoon || isPersian || isRagdoll ? 1.9 : isSphynx ? 0.7 : 1;
   let prev = tail;
   const tailSegs = [];
   for (let i = 0; i < segs; i++) {
     const s = new THREE.Group();
     s.position.set(0, i === 0 ? 0 : 0.13, 0);
     s.rotation.x = 0.35;
-    const col = isSiamese || (isTabby && i % 2) || (isCoon && i % 2) ? dark : body;
+    const col = isSiamese || isRagdoll || (isTabby && i % 2) || (isCoon && i % 2) || (isBengal && i % 2) ? dark : body;
     part(sphere(0.07 * tailThick * (1 - i * 0.08), 8, 6), col, 0, 0.07, 0, s, 0.02);
     prev.add(s); prev = s; tailSegs.push(s);
   }

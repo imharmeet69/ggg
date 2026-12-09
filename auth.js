@@ -203,3 +203,12 @@ export class SignupChallenges {
     }
   }
 }
+
+// ---------- Guest names ----------
+const GUEST_WORDS = ['Mittens', 'Whisker', 'Paws', 'Pounce', 'Nibbles', 'Socks', 'Fuzzy', 'Tiger', 'Biscuit',
+  'Pudding', 'Mochi', 'Noodle', 'Pepper', 'Sprinkle', 'Toffee', 'Waffle', 'Purrcy', 'Snickers', 'Bean', 'Ziggy'];
+/** A random name like "Guest_Mochi4821" (always valid: letters, digits and _ , max 16 chars). */
+export function newGuestName() {
+  const w = GUEST_WORDS[crypto.randomInt(GUEST_WORDS.length)];
+  return `Guest_${w}`.slice(0, 12) + String(crypto.randomInt(1000, 10000));
+}

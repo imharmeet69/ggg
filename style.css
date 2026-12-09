@@ -341,3 +341,20 @@ body.touch-mode .king-panel { padding-top: 8px; }
 /* Version label (bottom-left of the menus) */
 .version-tag { position: fixed; left: 8px; bottom: 6px; font-size: 11px; opacity: .55; z-index: 5; pointer-events: none; }
 body.in-game .version-tag { display: none; }
+
+.swatch[data-breed=bengal] { background: radial-gradient(circle at 30% 35%, #5a3414 18%, transparent 20%), radial-gradient(circle at 70% 65%, #5a3414 18%, transparent 20%), #e9a93c; }
+.swatch[data-breed=ragdoll] { background: linear-gradient(90deg, #f7f1e6 55%, #8a7a92 55%); }
+.swatch[data-breed=blackcat] { background: #2a2730; }
+
+/* ---------- Password field with Show / Hide ---------- */
+.pw-wrap { display: flex; gap: 6px; align-items: stretch; margin-top: 4px; }
+.pw-wrap input { flex: 1; min-width: 0; margin-top: 0 !important; }
+.pw-toggle { flex: none; border: 3px solid var(--ink); border-radius: 10px; background: #fff; font: inherit; font-size: 13px;
+  font-weight: 800; padding: 0 10px; cursor: pointer; color: var(--ink); white-space: nowrap; }
+.pw-toggle:hover { background: var(--yellow, #ffd23f); }
+/* ---------- Guest ---------- */
+.or-line { display: flex; align-items: center; gap: 10px; margin: 14px 0 10px; color: #8a83a3; font-weight: 700; }
+.or-line::before, .or-line::after { content: ""; flex: 1; border-top: 2px dashed rgba(27, 21, 48, .2); }
+.guest-btn { width: 100%; }
+.center { text-align: center; }
+.verify.guest { color: #6a5acd; font-weight: 700; }

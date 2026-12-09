@@ -16,7 +16,7 @@ export const PLAYER = {
 };
 
 // Shown in the menu and in /api/version, so you can see which version a server runs.
-export const GAME_VERSION = '2.0.0';
+export const GAME_VERSION = '2.1.0';
 
 // Respawn mode: every cat has a few lives. Most soaks at the end = Cat King.
 export const LIVES = 5;
@@ -62,6 +62,24 @@ export const BREEDS = {
     desc: 'No fur to dry, so it reloads and heals fast.',
     perk: 'Fast reload, +30% healing',
     colors: { body: 0xf2bfa8, dark: 0xd99883, belly: 0xf8d3c3, eye: 0x7de0b0, nose: 0xe87d8c },
+  },
+  bengal: {
+    name: 'Bengal', hp: 95, speed: 1.1, scale: 1.0, reserveMul: 1, reloadMul: 0.85, healMul: 1,
+    desc: 'A spotty little leopard. Quick feet, quick paws.',
+    perk: '+10% speed, 15% faster reload',
+    colors: { body: 0xe9a93c, dark: 0x5a3414, belly: 0xfbe6b8, eye: 0x9ad13a, nose: 0xc76a5a },
+  },
+  ragdoll: {
+    name: 'Ragdoll', hp: 115, speed: 0.94, scale: 1.08, reserveMul: 1, reloadMul: 1, healMul: 1.4,
+    desc: 'Big, floppy and relaxed. Treats work wonders on it.',
+    perk: '+15% dry meter, +40% healing',
+    colors: { body: 0xf7f1e6, dark: 0x8a7a92, belly: 0xffffff, eye: 0x3f8cff, nose: 0xf2a0b0 },
+  },
+  blackcat: {
+    name: 'Black Cat', hp: 88, speed: 1.08, scale: 0.88, reserveMul: 1, reloadMul: 1, healMul: 1,
+    desc: 'A shadow in the trees. The smallest cat is the hardest to hit.',
+    perk: 'Smallest target, +8% speed',
+    colors: { body: 0x2a2730, dark: 0x111016, belly: 0x3d3946, eye: 0xffd23f, nose: 0x5a4a55 },
   },
 };
 export const BREED_IDS = Object.keys(BREEDS);

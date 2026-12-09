@@ -46,7 +46,7 @@ function passwordIssues(pw, user) {
 function setupAuth() {
   let mode = 'login';
   const form = $('#auth-form'), err = $('#auth-error');
-  const user = $('#auth-user'), pass = $('#auth-pass'), pass2 = $('#auth-pass2');
+  const user = $('#auth-user'), pass = $('#auth-pass');
   const meter = $('#pw-meter'), rules = $('#pw-rules');
   const setMode = (m) => {
     mode = m;
@@ -72,7 +72,6 @@ function setupAuth() {
     if (mode === 'register') {
       const issues = passwordIssues(pass.value, user.value);
       if (issues.length) { err.textContent = `Password needs: ${issues.join(', ')}`; return; }
-      if (pass.value !== pass2.value) { err.textContent = 'Passwords do not match.'; return; }
     }
     const btn = $('#auth-submit');
     btn.disabled = true;
@@ -87,7 +86,7 @@ function setupAuth() {
         btn.textContent = 'Creating account…';
       }
       const r = await api(mode === 'login' ? 'login' : 'register', body);
-      pass.value = ''; pass2.value = '';
+      pass.value = '';
       enterMenu(r.user);
     } catch (ex) { err.textContent = ex.message; } finally {
       btn.disabled = false;
@@ -95,6 +94,35 @@ function setupAuth() {
     }
   };
   setMode('login');
+
+  // Play as Guest: same quick anti-bot puzzle, then a random name.
+  const guestBtn = $('#btn-guest');
+  guestBtn.onclick = async () => {
+    err.textContent = '';
+    unlockAudio();
+    guestBtn.disabled = true;
+    try {
+      guestBtn.textContent = '🐾 Checking you are a real cat… 0%';
+      const ch = await api('challenge');
+      const nonce = await solveChallenge(ch, (p) => { guestBtn.textContent = `🐾 Checking you are a real cat… ${Math.round(p * 100)}%`; });
+      const r = await api('guest', { challenge: ch.id, nonce });
+      enterMenu(r.user);
+      toast(`Welcome, ${r.user.username}! 🐱`);
+    } catch (ex) { err.textContent = ex.message; } finally {
+      guestBtn.disabled = false;
+      guestBtn.textContent = '🎮 Play as Guest';
+    }
+  };
+}
+
+// Password boxes show what you type; the button next to each one hides it.
+function setupPasswordToggles() {
+  for (const b of $$('.pw-toggle')) {
+    const input = document.getElementById(b.dataset.for);
+    const set = (visible) => { input.type = visible ? 'text' : 'password'; b.textContent = visible ? '🙈 Hide' : '👁 Show'; };
+    set(true);
+    b.onclick = () => { set(input.type === 'password'); input.focus(); };
+  }
 }
 
 // ---------- WebSocket ----------
@@ -162,7 +190,13 @@ function renderProfile() {
   $('#me-tag').textContent = u.tag;
   $('#me-stats').textContent = `🏆 ${u.stats.wins} wins · 💦 ${u.stats.kills} soaks · 🎮 ${u.stats.matches} matches`;
   const v = $('#me-verified');
-  if (u.verified) {
+  show($('#upgrade-form'), !!u.guest);
+  show($('#pw-form'), !u.guest);
+  if (u.guest) {
+    v.textContent = '👤 Guest account — save it in ⚙️ Account to keep your stats';
+    v.className = 'verify guest';
+    v.title = 'Guest accounts are removed when you log out.';
+  } else if (u.verified) {
     v.textContent = '✅ Verified';
     v.className = 'verify ok';
     v.title = 'Your account is permanent.';
@@ -395,7 +429,22 @@ function setupMenuButtons() {
   };
   $('#btn-account').onclick = () => show($('#account'), true);
   $('#account-close').onclick = () => show($('#account'), false);
-  $('#btn-logout').onclick = async () => { try { await api('logout', {}); } catch { /* ignore */ } state.kicked = true; logoutLocal(); };
+  $('#upgrade-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $('#up-user'), pw = $('#up-pass'), msg = $('#up-msg');
+    const issues = passwordIssues(pw.value, name.value);
+    if (issues.length) { msg.textContent = `Password needs: ${issues.join(', ')}`; return; }
+    try {
+      const r = await api('upgrade', { username: name.value.trim(), password: pw.value });
+      pw.value = '';
+      state.user = r.user; renderProfile();
+      msg.textContent = '';
+      toast(`✅ Saved! You can now log in as ${r.user.username}.`);
+    } catch (ex) { msg.textContent = ex.message; }
+  };
+  $('#btn-logout').onclick = async () => {
+    if (state.user?.guest && !confirm('You are a guest. If you log out, this guest account and its stats are gone for good. Log out anyway?')) return;
+    try { await api('logout', {}); } catch { /* ignore */ } state.kicked = true; logoutLocal(); };
   $('#btn-logout-all').onclick = async () => {
     if (!confirm('Log out on every device?')) return;
     try { await api('logout-all', {}); } catch { /* ignore */ }
@@ -481,6 +530,7 @@ function exitGame() {
 // ---------- boot ----------
 async function boot() {
   setupAuth();
+  setupPasswordToggles();
   setupMenuButtons();
   setInterval(() => send({ t: 'ping', n: Date.now() }), 20000);
   let r;

@@ -7,7 +7,7 @@ import { q, tx } from './db.js';
 import {
   hashPassword, verifyPassword, dummyVerify, validateUsername, validatePassword, newPlayerTag,
   createSession, getSessionUser, destroySession, parseCookies, sessionCookie, COOKIE_NAME,
-  RateLimiter, LoginGuard, SignupChallenges,
+  RateLimiter, LoginGuard, SignupChallenges, newGuestName,
 } from './auth.js';
 import { Hub } from './hub.js';
 import { BREEDS, GAME_VERSION } from './config.js';
@@ -62,7 +62,10 @@ const loginIpLimiter = new RateLimiter(15, 15 * 60_000);
 const challengeLimiter = new RateLimiter(60, 60 * 60_000); // challenge requests, not accounts
 const signup = new SignupChallenges();
 const UNVERIFIED_TTL_MS = 7 * 24 * 3600_000;
-const purgeUnverified = () => q.purgeUnverified.run(Date.now() - UNVERIFIED_TTL_MS);
+const purgeUnverified = () => {
+  q.purgeUnverified.run(Date.now() - UNVERIFIED_TTL_MS);
+  q.purgeGuests.run(Date.now() - 3600_000);
+};
 purgeUnverified();
 const friendLimiter = new RateLimiter(30, 60_000);
 const loginGuard = new LoginGuard();
@@ -93,6 +96,7 @@ function auth(req, res, next) {
 const publicUser = (u) => ({
   id: u.id, username: u.username, tag: u.player_tag, breed: u.breed,
   stats: { wins: u.wins, kills: u.kills, matches: u.matches },
+  guest: !!u.is_guest,
   verified: u.matches > 0,
   // Unverified accounts are removed 7 days after sign-up.
   expiresAt: u.matches > 0 ? null : u.created_at + UNVERIFIED_TTL_MS,
@@ -128,6 +132,38 @@ app.post('/api/register', wrap(async (req, res) => {
   res.json({ user: publicUser(user) });
 }));
 
+// Play without signing up: a random name, same anti-bot puzzle as sign-up.
+app.post('/api/guest', wrap(async (req, res) => {
+  const { challenge, nonce } = req.body || {};
+  if (!signup.verify(challenge, nonce)) return res.status(400).json({ error: 'Verification failed. Please try again.' });
+  signup.recordSignup(req.ip);
+  let user = null;
+  for (let i = 0; i < 8 && !user; i++) {
+    const name = newGuestName();
+    if (q.userByName.get(name)) continue;
+    try { user = q.userById.get(q.insertGuest.run(name, newPlayerTag(), Date.now()).lastInsertRowid); } catch { /* name taken, retry */ }
+  }
+  if (!user) return res.status(503).json({ error: 'Could not create a guest right now. Try again.' });
+  const token = createSession(user.id);
+  res.setHeader('Set-Cookie', sessionCookie(token, isSecure(req)));
+  res.json({ user: publicUser(user) });
+}));
+
+// A guest picks a username and password to keep their stats and friends.
+app.post('/api/upgrade', auth, wrap(async (req, res) => {
+  if (!req.user.is_guest) return res.status(400).json({ error: 'This account already has a password.' });
+  const { username, password } = req.body || {};
+  const ue = validateUsername(username); if (ue) return res.status(400).json({ error: ue });
+  if (/^guest_/i.test(username)) return res.status(400).json({ error: 'Pick a name that does not start with "Guest_".' });
+  const pe = validatePassword(password, username); if (pe) return res.status(400).json({ error: pe });
+  const other = q.userByName.get(username);
+  if (other && other.id !== req.user.id) return res.status(409).json({ error: 'That username is taken.' });
+  try { q.upgradeGuest.run(username, await hashPassword(password), req.user.id); } catch { return res.status(409).json({ error: 'That username is taken.' }); }
+  const user = q.userById.get(req.user.id);
+  hub.renameUser(user.id, user.username);
+  res.json({ user: publicUser(user) });
+}));
+
 app.post('/api/login', wrap(async (req, res) => {
   const { username, password } = req.body || {};
   if (typeof username !== 'string' || typeof password !== 'string' || username.length > 32 || password.length > 128) {
@@ -139,7 +175,8 @@ app.post('/api/login', wrap(async (req, res) => {
   const lock = loginGuard.locked(username);
   if (lock) return res.status(429).json({ error: `Account temporarily locked. Try again in ${Math.ceil(lock / 60)} min.` });
   const user = q.userByName.get(username);
-  const ok = user ? await verifyPassword(password, user.pass_hash) : await dummyVerify(password);
+  // Guests have no password, so they can't log in by name (same timing as an unknown user).
+  const ok = user && !user.is_guest ? await verifyPassword(password, user.pass_hash) : await dummyVerify(password);
   if (!ok) {
     loginGuard.fail(username);
     return res.status(401).json({ error: 'Invalid username or password.' });
@@ -166,6 +203,7 @@ app.post('/api/logout-all', auth, (req, res) => {
 });
 
 app.post('/api/password', auth, wrap(async (req, res) => {
+  if (req.user.is_guest) return res.status(400).json({ error: 'Guests have no password yet. Save your account first.' });
   const { current, next } = req.body || {};
   if (typeof current !== 'string' || !(await verifyPassword(current, req.user.pass_hash))) {
     return res.status(401).json({ error: 'Current password is wrong.' });

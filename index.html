@@ -15,7 +15,7 @@
   <section id="auth" class="screen hidden">
     <div class="auth-card">
       <h1 class="logo">CAT ROYALE <span>🐾💦</span></h1>
-      <p class="tagline">10 cats. 1 forest. Lots of water guns. Last dry cat wins!</p>
+      <p class="tagline">10 cats. 5 lives each. Lots of water guns. Most soaks becomes the 👑 Cat King!</p>
       <div id="no-server" class="no-server hidden">
         <b>⚠️ The game server isn't running here.</b>
         <p>This page is only the game's front end. Logins, friends and matches need the Cat Royale server (Node.js),
@@ -31,18 +31,19 @@
           <input id="auth-user" name="username" autocomplete="username" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_]{3,16}">
         </label>
         <label class="field">Password
-          <input id="auth-pass" name="password" type="password" required maxlength="128">
+          <span class="pw-wrap"><input id="auth-pass" type="text" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="128" name="password" required><button type="button" class="pw-toggle" data-for="auth-pass">🙈 Hide</button></span>
         </label>
         <div id="register-extra" class="hidden">
           <meter id="pw-meter" min="0" max="6" low="3" high="5" optimum="6" value="0"></meter>
           <p id="pw-rules" class="muted small">Use 10+ characters with upper &amp; lower case, a number and a symbol.</p>
-          <label class="field">Confirm password
-            <input id="auth-pass2" type="password" autocomplete="new-password" maxlength="128">
-          </label>
         </div>
         <p id="auth-error" class="error"></p>
         <button id="auth-submit" class="btn big" type="submit">Log in</button>
       </form>
+      <div class="or-line"><span>or</span></div>
+      <button id="btn-guest" class="btn big ghost guest-btn" type="button">🎮 Play as Guest</button>
+      <p class="muted small center">No sign-up: you get a random name and can play right away, add friends too.
+        Save your account later from ⚙️ Account to keep your stats.</p>
     </div>
   </section>
 
@@ -110,9 +111,16 @@
     <div id="account" class="overlay hidden">
       <div class="panel">
         <h2>Account</h2>
+        <form id="upgrade-form" class="hidden">
+          <p class="muted small">You're playing as a <b>guest</b>. Pick a username and password to keep your stats, friends and Player ID for good.</p>
+          <label class="field">Username <input id="up-user" autocomplete="username" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_]{3,16}"></label>
+          <label class="field">Password <span class="pw-wrap"><input id="up-pass" type="text" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="128" required><button type="button" class="pw-toggle" data-for="up-pass">🙈 Hide</button></span></label>
+          <p id="up-msg" class="muted small">Use 10+ characters with upper &amp; lower case, a number and a symbol.</p>
+          <button class="btn" type="submit">💾 Save my account</button>
+        </form>
         <form id="pw-form">
-          <label class="field">Current password <input id="pw-cur" type="password" autocomplete="current-password" required maxlength="128"></label>
-          <label class="field">New password <input id="pw-new" type="password" autocomplete="new-password" required maxlength="128"></label>
+          <label class="field">Current password <span class="pw-wrap"><input id="pw-cur" type="text" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="128" required><button type="button" class="pw-toggle" data-for="pw-cur">🙈 Hide</button></span></label>
+          <label class="field">New password <span class="pw-wrap"><input id="pw-new" type="text" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="128" required><button type="button" class="pw-toggle" data-for="pw-new">🙈 Hide</button></span></label>
           <p id="pw-msg" class="muted small"></p>
           <button class="btn" type="submit">Change password</button>
         </form>
