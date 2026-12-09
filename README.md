@@ -6,7 +6,7 @@ An online, cartoon-style first-person **battle royale** where the players are **
 ## Features
 
 - **10 cats per match.** Play with any number of friends (1–10). Bots fill the empty seats.
-- **Respawn mode with a 👑 Cat King:** every cat has **5 lives** ❤️❤️❤️❤️❤️. When you're soaked you come back 5 seconds later with a Squirt Pistol and a 3-second spawn shield (the shield ends if you shoot). The match ends after 7 minutes, or earlier when only one cat has lives left. The cat with the **most soaks** becomes the **Cat King**, shown in the middle of the screen at the end. The current king wears a crown on their name tag, and the HUD shows who it is. When you're soaked on a phone, a 🏠 Lobby button stays at the top of the screen so you can always leave.
+- **Respawn mode with a 👑 Cat King:** every cat has **5 lives** ❤️❤️❤️❤️❤️. When you're soaked you come back 3–5 seconds later (3 s the first time, up to 5 s for your last life) with a Squirt Pistol and a 3-second spawn shield (the shield ends if you shoot). The match ends after 7 minutes, or earlier when only one cat has lives left. The cat with the **most soaks** becomes the **Cat King**, shown in the middle of the screen at the end. The current king wears a crown on their name tag, and the HUD shows who it is. When you're soaked on a phone, a 🏠 Lobby button stays at the top of the screen so you can always leave.
 - **5 breeds**, each with its own look and perk:
   | Breed | Dry meter (HP) | Speed | Perk |
   |---|---|---|---|

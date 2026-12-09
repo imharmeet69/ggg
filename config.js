@@ -20,7 +20,14 @@ export const GAME_VERSION = '2.0.0';
 
 // Respawn mode: every cat has a few lives. Most soaks at the end = Cat King.
 export const LIVES = 5;
-export const RESPAWN_DELAY = 5;   // seconds before you come back
+// Seconds before you come back: 3 s after your first soak, rising evenly to 5 s for your last respawn.
+export const RESPAWN_MIN = 3;
+export const RESPAWN_MAX = 5;
+export function respawnDelay(deaths, lives = LIVES) {
+  const steps = Math.max(1, lives - 2); // respawns available = lives - 1
+  const t = Math.min(1, Math.max(0, (deaths - 1) / steps));
+  return Math.round((RESPAWN_MIN + (RESPAWN_MAX - RESPAWN_MIN) * t) * 10) / 10;
+}
 export const SPAWN_SHIELD = 3;    // seconds of no damage after respawning (ends early if you shoot)
 export const MATCH_TIME = 420;    // the match ends after 7 minutes (or when one cat has lives left)
 

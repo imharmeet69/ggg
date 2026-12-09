@@ -1,6 +1,6 @@
 import {
   BREEDS, BREED_IDS, WEAPONS, WEAPON_IDS, ITEMS, TREAT_IDS, PLAYER, MAX_PLAYERS,
-  zonePlan, BOT_NAMES, BOT_DIFFICULTY, LIVES, RESPAWN_DELAY, SPAWN_SHIELD, MATCH_TIME,
+  zonePlan, BOT_NAMES, BOT_DIFFICULTY, LIVES, respawnDelay, SPAWN_SHIELD, MATCH_TIME,
 } from './config.js';
 import { getWorld, mulberry32, MAPS, MAP_IDS, WATER_LEVEL } from './world.js';
 import { q } from './db.js';
@@ -425,9 +425,9 @@ export class Match {
     if (v.reserve >= 10) drop({ kind: 'item', type: 'bottle', water: Math.min(60, Math.round(v.reserve)) }, i++);
     v.slots = [null, null];
     const final = v.lives <= 0;
-    if (final) { v.outAt = this.time; this.order.push(v.id); } else v.respawnAt = this.time + RESPAWN_DELAY;
+    if (final) { v.outAt = this.time; this.order.push(v.id); } else v.respawnAt = this.time + respawnDelay(v.deaths);
     this.broadcast({ t: 'kill', k: killer ? killer.id : 0, v: v.id, w: weapon, left: this.inGameCount(), out: final });
-    this.send(v, { t: 'dead', killer: killer ? killer.id : 0, lives: v.lives, final, respawnIn: final ? 0 : RESPAWN_DELAY });
+    this.send(v, { t: 'dead', killer: killer ? killer.id : 0, lives: v.lives, final, respawnIn: final ? 0 : respawnDelay(v.deaths) });
     if (this.inGameCount() <= 1) this.finish();
   }
 
