@@ -1,0 +1,22 @@
+# One-click deploy on Render: New -> Blueprint -> pick this repository.
+services:
+  - type: web
+    name: cat-royale
+    runtime: node
+    plan: starter            # a paid plan is needed for the disk that keeps accounts saved
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/session
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATA_DIR
+        value: /var/data
+    disk:
+      name: cat-data
+      mountPath: /var/data
+      sizeGB: 1
