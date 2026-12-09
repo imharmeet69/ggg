@@ -1,6 +1,5 @@
-// Builds the static cartoon forest: terrain, rivers, trees, rocks, sheds, sky.
+// Builds a map's cartoon scenery: terrain, rivers, trees, rocks, sheds, sky.
 import * as THREE from './three.module.js';
-import * as W from './world.js';
 import { toon, toonGradient, outlineMat, outline } from './models.js';
 
 function makeInstanced(geo, mat, list, matrixFn, colorFn, withOutline = 0) {
@@ -30,11 +29,11 @@ function makeInstanced(geo, mat, list, matrixFn, colorFn, withOutline = 0) {
   return group;
 }
 
-function waterTexture() {
+function waterTexture(color = 0x3aa8ee, repeat = 40) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#3aa8ee'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = `#${color.toString(16).padStart(6, '0')}`; g.fillRect(0, 0, 128, 128);
   g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 3; g.lineCap = 'round';
   for (let i = 0; i < 9; i++) {
     const x = (i * 47) % 128, y = (i * 29) % 128;
@@ -42,45 +41,50 @@ function waterTexture() {
   }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(40, 40);
+  t.repeat.set(repeat, repeat);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
-export function buildWorld(scene) {
-  W.initWorld();
+// Builds one map's scene. Everything added is tracked so switching maps can
+// remove it again with env.dispose().
+export function buildWorld(scene, W) {
+  const P = W.pal;
+  const HALF = W.MAP_HALF;
+  const SIZE = HALF * 2;
+  const added = [];
+  const addToScene = (...objs) => { for (const o of objs) { scene.add(o); added.push(o); } };
   const world = new THREE.Group();
-  scene.add(world);
+  addToScene(world);
 
   // ---------- sky & light ----------
-  scene.background = new THREE.Color(0x9fdcff);
-  scene.fog = new THREE.Fog(0xbfe8ff, 70, 260);
+  scene.background = new THREE.Color(P.skyBottom);
+  scene.fog = new THREE.Fog(P.fog, 60, Math.max(200, SIZE * 0.95));
   const skyGeo = new THREE.SphereGeometry(450, 24, 12);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(0x4aa8ff) }, bottom: { value: new THREE.Color(0xd8f3ff) } },
+    uniforms: { top: { value: new THREE.Color(P.skyTop) }, bottom: { value: new THREE.Color(P.skyBottom) } },
     vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float t = smoothstep(-0.05, 0.6, vP.y); gl_FragColor = vec4(mix(bottom, top, t), 1.0); }',
   });
   const sky = new THREE.Mesh(skyGeo, skyMat);
   sky.renderOrder = -1;
-  scene.add(sky);
+  addToScene(sky);
 
-  const hemi = new THREE.HemisphereLight(0xdff4ff, 0x6a8f3a, 1.3);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff2d6, 2.2);
+  const hemi = new THREE.HemisphereLight(0xdff4ff, P.grassB, 1.3);
+  const sun = new THREE.DirectionalLight(W.id === 'autumn' ? 0xffe2b8 : 0xfff2d6, 2.2);
   sun.position.set(60, 100, 40);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
   sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 250;
   sun.shadow.bias = -0.0005;
-  scene.add(sun, sun.target);
+  addToScene(hemi, sun, sun.target);
 
   // clouds
   const clouds = new THREE.Group();
   const cloudMat = toon(0xffffff);
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 18; i++) {
     const c = new THREE.Group();
     const n = 3 + (i % 3);
     for (let k = 0; k < n; k++) {
@@ -88,18 +92,19 @@ export function buildWorld(scene) {
       s.position.set(k * 7 - n * 3.5, (k % 2) * 2, (k % 3) * 2);
       c.add(s);
     }
-    c.position.set(((i * 97) % 500) - 250, 70 + (i % 4) * 8, ((i * 61) % 500) - 250);
+    c.position.set(((i * 97) % (SIZE + 200)) - HALF - 100, 70 + (i % 4) * 8, ((i * 61) % (SIZE + 200)) - HALF - 100);
     clouds.add(c);
   }
-  scene.add(clouds);
+  addToScene(clouds);
 
   // ---------- terrain ----------
-  const SEG = 200;
-  const tg = new THREE.PlaneGeometry(400, 400, SEG, SEG).rotateX(-Math.PI / 2);
+  const SEG = HALF; // one vertex every 2 units
+  const tg = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG).rotateX(-Math.PI / 2);
   const pos = tg.attributes.position;
   const colors = new Float32Array(pos.count * 3);
-  const cA = new THREE.Color(0x7ccf4a), cB = new THREE.Color(0x5bb53b), sand = new THREE.Color(0xe9d79a);
-  const rock = new THREE.Color(0x9c9a8f), snow = new THREE.Color(0xf4f7ff), mud = new THREE.Color(0x8a6d45);
+  const cA = new THREE.Color(P.grassA), cB = new THREE.Color(P.grassB), sand = new THREE.Color(P.sand);
+  const rock = new THREE.Color(P.rock), snow = new THREE.Color(P.peak), mud = new THREE.Color(P.mud);
+  const poiC = new THREE.Color(P.poi);
   const tmp = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
@@ -109,12 +114,12 @@ export function buildWorld(scene) {
     const n = (Math.sin(x * 0.21) * Math.cos(z * 0.17) + 1) * 0.5;
     tmp.copy(cA).lerp(cB, n);
     if (h > 22) tmp.lerp(rock, Math.min(1, (h - 22) / 8));
-    if (h > 40) tmp.lerp(snow, Math.min(1, (h - 40) / 6));
+    if (h > 34) tmp.lerp(snow, Math.min(1, (h - 34) / 6));
     if (wd < 3.5) tmp.lerp(sand, 1 - Math.max(0, wd) / 3.5);
     if (wd < 0) tmp.copy(mud);
     for (const p of W.POIS) {
       const d = Math.hypot(x - p.x, z - p.z);
-      if (d < p.r * 0.8) tmp.lerp(new THREE.Color(0xa7d36a), 0.35);
+      if (d < p.r * 0.8) tmp.lerp(poiC, 0.35);
     }
     colors.set([tmp.r, tmp.g, tmp.b], i * 3);
   }
@@ -125,8 +130,8 @@ export function buildWorld(scene) {
   world.add(terrain);
 
   // ---------- water ----------
-  const wtex = waterTexture();
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2),
+  const wtex = waterTexture(P.water, SIZE / 10);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE).rotateX(-Math.PI / 2),
     new THREE.MeshToonMaterial({ map: wtex, transparent: true, opacity: 0.82, gradientMap: toonGradient() }));
   water.position.y = W.WATER_LEVEL - 0.12;
   world.add(water);
@@ -142,38 +147,45 @@ export function buildWorld(scene) {
     m.compose(v, q, s);
   };
   const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 7).translate(0, 1.3, 0);
-  const trunkMat = toon(0x8a5a33);
+  const trunkMat = toon(P.trunk);
   world.add(makeInstanced(trunkGeo, trunkMat, W.TREES, place(0), null, 0.12));
-  const pineColor = (t, c) => c.setHSL(0.33 + t.hue * 0.06, 0.55, 0.3 + t.hue * 0.1);
+  const pineColor = (t, c) => c.setHSL(P.pineH + t.hue * 0.06, P.snowCaps ? 0.4 : 0.55, P.pineL + t.hue * 0.1);
   const leafMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonGradient() });
   const cone = (r, h, y) => new THREE.ConeGeometry(r, h, 8).translate(0, y, 0);
   world.add(makeInstanced(cone(2.3, 3.2, 3.4), leafMat, pines, place(0), pineColor, 0.08));
   world.add(makeInstanced(cone(1.8, 2.8, 4.9), leafMat, pines, place(0), pineColor, 0.08));
   world.add(makeInstanced(cone(1.2, 2.3, 6.3), leafMat, pines, place(0), pineColor, 0.08));
   const roundColor = (t, c) => {
-    if (t.hue > 0.88) c.setHSL(0.08 + (t.hue - 0.88) * 0.5, 0.85, 0.55); // a few autumn trees
-    else c.setHSL(0.22 + t.hue * 0.08, 0.6, 0.45);
+    if (t.hue > 1 - P.autumn) c.setHSL(0.02 + ((t.hue * 7) % 1) * 0.1, 0.85, 0.5 + (t.hue % 0.1)); // orange / red / gold
+    else c.setHSL(P.roundH + t.hue * 0.08, 0.6, P.roundL);
   };
   const blob = new THREE.IcosahedronGeometry(2.3, 1).translate(0, 4.3, 0);
   world.add(makeInstanced(blob, leafMat, rounds, place(0), roundColor, 0.06));
   const blob2 = new THREE.IcosahedronGeometry(1.5, 1).translate(0.9, 5.6, 0.4);
   world.add(makeInstanced(blob2, leafMat, rounds, place(0), roundColor, 0.08));
+  if (P.snowCaps) {
+    // white tips on the pines and snow on round trees
+    const snowMat = toon(0xffffff);
+    world.add(makeInstanced(cone(0.75, 1.2, 7.1), snowMat, pines, place(0), null, 0.06));
+    world.add(makeInstanced(cone(1.55, 0.7, 4.35), snowMat, pines, place(0), null, 0));
+    world.add(makeInstanced(new THREE.IcosahedronGeometry(1.7, 1).scale(1, 0.45, 1).translate(0, 5.8, 0), snowMat, rounds, place(0), null, 0));
+  }
 
   // ---------- rocks ----------
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
   world.add(makeInstanced(rockGeo, toon(0xffffff), W.ROCKS, (r, m) => {
     q.setFromAxisAngle(up, r.rot);
     m.compose(v.set(r.x, r.y0 + 1 + r.s * 0.35, r.z), q, s.set(r.s, r.s * 0.8, r.s));
-  }, (r, c) => c.setHSL(0.1, 0.05, 0.52 + (r.rot % 1) * 0.12), 0.08));
+  }, (r, c) => c.set(P.rock).offsetHSL(0, 0, (r.rot % 1) * 0.12 - 0.04), 0.08));
 
   // ---------- bushes ----------
   const bushGeo = new THREE.IcosahedronGeometry(1, 1);
   world.add(makeInstanced(bushGeo, leafMat, W.BUSHES, (b, m) => {
     q.identity();
     m.compose(v.set(b.x, b.y + b.s * 0.45, b.z), q, s.set(b.s * 1.2, b.s * 0.8, b.s * 1.2));
-  }, (b, c) => c.setHSL(0.27 + b.hue * 0.08, 0.6, 0.38 + b.hue * 0.1), 0.1));
+  }, (b, c) => (P.autumn > 0.3 && b.hue > 0.55 ? c.setHSL(0.06 + b.hue * 0.05, 0.75, 0.45) : c.setHSL(P.bushH + b.hue * 0.08, P.snowCaps ? 0.25 : 0.6, (P.snowCaps ? 0.55 : 0.38) + b.hue * 0.1)), 0.1));
   // flowers
-  const flowerList = W.BUSHES.filter((b, i) => i % 2 === 0).map((b, i) => ({ x: b.x + 2.3, z: b.z + 1.1, hue: b.hue, i }));
+  const flowerList = (P.snowCaps ? [] : W.BUSHES.filter((b, i) => i % (P.flowers ? 1 : 2) === 0)).map((b, i) => ({ x: b.x + 2.3, z: b.z + 1.1, hue: b.hue, i }));
   flowerList.forEach((f) => { f.y = W.heightAt(f.x, f.z); });
   world.add(makeInstanced(new THREE.SphereGeometry(0.14, 6, 4), toon(0xffffff), flowerList.filter((f) => W.waterDistAt(f.x, f.z) > 1), (f, m) => {
     m.compose(v.set(f.x, f.y + 0.12, f.z), q.identity(), s.set(1, 1, 1));
@@ -219,13 +231,24 @@ export function buildWorld(scene) {
   const zoneMat = new THREE.MeshBasicMaterial({ color: 0x8a5cff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, fog: false });
   const zoneWall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 120, 96, 1, true), zoneMat);
   zoneWall.position.y = 30;
-  scene.add(zoneWall);
+  addToScene(zoneWall);
 
   return {
-    world, sun, clouds, water, wtex, zoneWall,
+    world, sun, clouds, water, wtex, zoneWall, mapId: W.id,
+    dispose() {
+      for (const o of added) {
+        scene.remove(o);
+        o.traverse((n) => {
+          if (n.geometry) n.geometry.dispose();
+          const mats = Array.isArray(n.material) ? n.material : n.material ? [n.material] : [];
+          for (const m of mats) { if (m.map) m.map.dispose(); } // materials are shared (cached), keep them
+        });
+      }
+      if (sun.shadow.map) sun.shadow.map.dispose();
+    },
     update(dt, camPos, t) {
       wtex.offset.x = (t * 0.02) % 1; wtex.offset.y = (t * 0.035) % 1;
-      clouds.position.x = ((t * 1.5) % 100);
+      clouds.position.x = ((t * 1.5) % 100) - 50;
       sun.position.set(camPos.x + 50, camPos.y + 90, camPos.z + 35);
       sun.target.position.copy(camPos);
       sky.position.copy(camPos);
@@ -233,30 +256,32 @@ export function buildWorld(scene) {
   };
 }
 
-// Pre-rendered minimap image.
-export function renderMinimap(size = 256) {
-  W.initWorld();
+// Pre-rendered minimap image for one map.
+export function renderMinimap(W, size = 320) {
+  const HALF = W.MAP_HALF, SIZE = HALF * 2;
+  const [gr, gg0, gb] = W.pal.minimapGrass;
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d');
   const img = g.createImageData(size, size);
+  const wc = W.pal.water;
   for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
-    const x = (px / size) * 400 - 200, z = (py / size) * 400 - 200;
+    const x = (px / size) * SIZE - HALF, z = (py / size) * SIZE - HALF;
     const h = W.heightAt(x, z), wd = W.waterDistAt(x, z);
-    let r = 110, gg = 190, b = 80;
-    const shade = Math.min(1.25, 0.8 + h * 0.03);
-    r *= shade; gg *= shade; b *= shade;
+    const shade = Math.min(1.2, 0.8 + h * 0.03);
+    let r = gr * shade, gg = gg0 * shade, b = gb * shade;
     if (h > 22) { r = 160; gg = 158; b = 148; }
-    if (h > 40) { r = 240; gg = 244; b = 255; }
+    if (h > 34) { r = 240; gg = 244; b = 255; }
     if (wd < 2.5 && wd >= 0) { r = 233; gg = 215; b = 154; }
-    if (h < -0.2) { r = 58; gg = 168; b = 238; }
+    if (h < -0.2) { r = (wc >> 16) & 255; gg = (wc >> 8) & 255; b = wc & 255; }
     const i = (py * size + px) * 4;
     img.data[i] = r; img.data[i + 1] = gg; img.data[i + 2] = b; img.data[i + 3] = 255;
   }
   g.putImageData(img, 0, 0);
-  g.fillStyle = 'rgba(30,90,40,0.55)';
-  for (const t of W.TREES) {
-    g.fillRect(((t.x + 200) / 400) * size - 0.6, ((t.z + 200) / 400) * size - 0.6, 1.3, 1.3);
-  }
+  g.fillStyle = W.pal.snowCaps ? 'rgba(40,80,60,0.6)' : W.pal.autumn > 0.3 ? 'rgba(150,70,20,0.55)' : 'rgba(30,90,40,0.55)';
+  const k = size / SIZE;
+  for (const t of W.TREES) g.fillRect((t.x + HALF) * k - 0.8, (t.z + HALF) * k - 0.8, 1.6, 1.6);
+  g.fillStyle = 'rgba(120,70,30,0.9)';
+  for (const sh of W.SHEDS) g.fillRect((sh.x + HALF) * k - 2, (sh.z + HALF) * k - 2, 4, 4);
   return c;
 }

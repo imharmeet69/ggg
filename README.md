@@ -6,6 +6,7 @@ An online, cartoon-style first-person **battle royale** where the players are **
 ## Features
 
 - **10 cats per match.** Play with any number of friends (1–10). Bots fill the empty seats.
+- **Respawn mode with a 👑 Cat King:** every cat has **5 lives** ❤️❤️❤️❤️❤️. When you're soaked you come back 5 seconds later with a Squirt Pistol and a 3-second spawn shield (the shield ends if you shoot). The match ends after 7 minutes, or earlier when only one cat has lives left. The cat with the **most soaks** becomes the **Cat King**, shown in the middle of the screen at the end. The current king wears a crown on their name tag, and the HUD shows who it is. When you're soaked on a phone, a 🏠 Lobby button stays at the top of the screen so you can always leave.
 - **5 breeds**, each with its own look and perk:
   | Breed | Dry meter (HP) | Speed | Perk |
   |---|---|---|---|
@@ -17,9 +18,16 @@ An online, cartoon-style first-person **battle royale** where the players are **
 - **Water guns:** Squirt Pistol, Splash Rifle (auto), Super Soaker (shotgun), Hydro Sniper (scope), and Balloon Lobber (splash damage). Each gun has a see-through tank that shows how much water is left.
 - **Water:** guns get filled at **rivers**. Stand in the water and press **R** to fill up for free, and your reserve tops up on its own. **Water bottles** found as loot let you carry spare water.
 - **Healing treats:** 🐟 Fish Treat (+20), 🥫 Tuna Can (+50), 🍪 Catnip Cookie (+30 and a speed boost).
-- **Forest map** with three rivers, a pond, ten named places (Whisker Woods, Fishbone Falls, Tuna Town, …), huts, crates, rocks, and about 1,800 trees.
-- **Bath Storm:** a shrinking circle. Cats caught outside it get soaked.
-- **Accounts & friends:** sign-up/login, a unique Player ID (`CAT-XXXXXX`), a friend list with requests and online status, and lobby invites.
+- **4 maps** (240 × 240 m each, small enough that you find fights fast). The lobby host picks one, or Random. Quick Play is always random.
+  | Map | Look |
+  |---|---|
+  | 🌲 Whisker Woods | Classic green forest with rivers and a pond |
+  | ❄️ Frosty Pines | Snowy hills, snow-capped pines and an icy lake |
+  | 🍂 Pumpkin Hollow | Orange autumn trees, golden grass and two lakes |
+  | 🌼 Sunny Meadow | Open flower fields with small groves (sniper heaven) |
+- **Bath Storm:** a slowly shrinking circle in 5 phases. Cats outside it get soaked. It waits 75 s before the first shrink, and the storm alone takes up to about 8 minutes to close completely.
+- **Hit direction:** when someone soaks you, a red arrow around the crosshair points at them and keeps pointing as you turn. The left or right screen edge glows with ◀ / ▶, or the bottom glows with "▼ behind".
+- **Accounts & friends:** unlimited sign-ups (see *Account verification* below), login, a unique Player ID (`CAT-XXXXXX`), a friend list with requests and online status, and lobby invites.
 - **Lobbies:** private lobbies with a code, a host who can start the match, kick players and pick the bot difficulty (easy/normal/hard). There's also public Quick Play.
 - **Server-authoritative:** the server simulates every water blob, hit, pickup, reload and the zone, and it checks player movement for speed hacks.
 
@@ -72,6 +80,20 @@ npm start
 # open http://localhost:3000
 ```
 
+### Host it 24/7 for free on Oracle Cloud
+
+1. Upload **all** the game files (including `setup-oracle.sh`) to your GitHub repo.
+2. Make an Oracle Cloud account (Always Free) and create a VM: **Ubuntu 22.04 or 24.04**. *Ampere A1* (1–2 OCPU, 6–12 GB RAM) is plenty. Save the SSH key it gives you.
+3. In Oracle: **Networking → Virtual cloud networks → your VCN → Security Lists → Default security list → Add Ingress Rules**: source `0.0.0.0/0`, protocol TCP, destination port `80,443`.
+4. Connect to the VM (the *Cloud Shell* button in Oracle's console works, or `ssh ubuntu@YOUR_IP`), then run:
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/imharmeet69/ggg/main/setup-oracle.sh | sudo bash
+   ```
+5. It prints your link, e.g. `https://140-238-1-2.sslip.io`. Share it! 🎉
+
+To update the game later, upload the new files to GitHub and run the same command again; accounts are kept in `/var/lib/cat-royale`.
+Have your own domain? Point it at the VM's IP and run with `DOMAIN=play.yourdomain.com` before `bash`.
+
 ### Play with friends over the internet
 
 > **Note:** GitHub Pages (`*.github.io`) only hosts static files and can't run this game: it needs its
@@ -104,6 +126,8 @@ Then everyone signs up, shares their Player ID, and adds each other as friends. 
 - CSRF defence: SameSite=Strict cookie, an Origin check on every write request and on the WebSocket handshake, and JSON-only APIs.
 - Strict Content-Security-Policy (no inline scripts), clickjacking protection, `nosniff`, and no user text ever inserted as HTML.
 - WebSocket: authenticated by session cookie, 4 KB message limit, per-connection message rate limit, all inputs validated server-side, and revoked or expired sessions are disconnected within 15 seconds.
+- **Account verification (no account limit):** there's no "X accounts per hour" cap. Instead, each sign-up makes the browser solve a small proof-of-work puzzle, which takes under a second for a real player. The puzzle gets twice as hard for each extra account from the same IP within an hour, so bots can't mass-create accounts. Each puzzle works only once and expires after 5 minutes.
+- **Verified accounts stay:** an account becomes ✅ verified after it plays one match. Unverified accounts are deleted automatically 7 days after sign-up, so spam accounts don't pile up. The menu shows how many days are left.
 - Game anti-cheat: the server owns health, ammo, damage, loot and fire rate, and clamps movement speed.
 
 ## Project layout
@@ -113,8 +137,9 @@ Every file is in one folder (no subfolders), so the whole project can be uploade
 | Files | Role |
 |---|---|
 | `index.js`, `auth.js`, `db.js`, `hub.js`, `match.js`, `bot.js` | Server (runs on Node.js, never sent to browsers) |
-| `config.js`, `world.js` | Shared by server and browser (breeds, guns, forest map) |
-| `index.html`, `style.css`, `app.js`, `game.js`, `touch.js`, `models.js`, `scene.js`, `audio.js`, `dom.js` | Browser game |
+| `config.js`, `world.js` | Shared by server and browser (breeds, guns, the 4 maps) |
+| `index.html`, `style.css`, `app.js`, `game.js`, `touch.js`, `models.js`, `scene.js`, `audio.js`, `dom.js`, `pow.js` | Browser game (`pow.js` = sign-up puzzle) |
+| `setup-oracle.sh` | One-command server install for Oracle Cloud / Ubuntu |
 | `three.module.js`, `three.core.js` | three.js 3D library (copied in so the page also loads without `node_modules`) |
 
 If you add a new browser file, add its name to the `CLIENT_FILES` list in `index.js`.

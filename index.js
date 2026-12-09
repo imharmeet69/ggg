@@ -7,11 +7,11 @@ import { q, tx } from './db.js';
 import {
   hashPassword, verifyPassword, dummyVerify, validateUsername, validatePassword, newPlayerTag,
   createSession, getSessionUser, destroySession, parseCookies, sessionCookie, COOKIE_NAME,
-  RateLimiter, LoginGuard,
+  RateLimiter, LoginGuard, SignupChallenges,
 } from './auth.js';
 import { Hub } from './hub.js';
 import { BREEDS } from './config.js';
-import { initWorld } from './world.js';
+import { getWorld, MAP_IDS } from './world.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = __dirname; // every file lives in one folder
@@ -20,7 +20,7 @@ const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const FORCE_SECURE = process.env.COOKIE_SECURE === '1';
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
 
-initWorld();
+for (const id of MAP_IDS) getWorld(id); // build every map once at start-up
 
 const app = express();
 app.disable('x-powered-by');
@@ -45,7 +45,7 @@ app.use((req, res, next) => {
 // All files share one folder, so only these browser files are ever sent.
 // Server code, package files and the database are never served.
 const CLIENT_FILES = ['index.html', 'style.css', 'app.js', 'audio.js', 'dom.js', 'game.js', 'models.js',
-  'scene.js', 'touch.js', 'config.js', 'world.js', 'three.module.js', 'three.core.js'];
+  'scene.js', 'touch.js', 'config.js', 'world.js', 'three.module.js', 'three.core.js', 'pow.js'];
 for (const f of CLIENT_FILES) app.get(`/${f}`, (req, res) => res.sendFile(path.join(ROOT, f)));
 app.get('/', (req, res) => res.sendFile(path.join(ROOT, 'index.html')));
 
@@ -59,10 +59,15 @@ function originOk(req) {
 
 const apiLimiter = new RateLimiter(240, 60_000);
 const loginIpLimiter = new RateLimiter(15, 15 * 60_000);
-const registerLimiter = new RateLimiter(6, 60 * 60_000);
+const challengeLimiter = new RateLimiter(60, 60 * 60_000); // challenge requests, not accounts
+const signup = new SignupChallenges();
+const UNVERIFIED_TTL_MS = 7 * 24 * 3600_000;
+const purgeUnverified = () => q.purgeUnverified.run(Date.now() - UNVERIFIED_TTL_MS);
+purgeUnverified();
 const friendLimiter = new RateLimiter(30, 60_000);
 const loginGuard = new LoginGuard();
-setInterval(() => { apiLimiter.sweep(); loginIpLimiter.sweep(); registerLimiter.sweep(); friendLimiter.sweep(); q.purgeSessions.run(Date.now()); }, 5 * 60_000).unref();
+setInterval(purgeUnverified, 60 * 60_000).unref();
+setInterval(() => { apiLimiter.sweep(); loginIpLimiter.sweep(); challengeLimiter.sweep(); signup.sweep(); friendLimiter.sweep(); q.purgeSessions.run(Date.now()); }, 5 * 60_000).unref();
 
 app.use('/api', (req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -88,17 +93,28 @@ function auth(req, res, next) {
 const publicUser = (u) => ({
   id: u.id, username: u.username, tag: u.player_tag, breed: u.breed,
   stats: { wins: u.wins, kills: u.kills, matches: u.matches },
+  verified: u.matches > 0,
+  // Unverified accounts are removed 7 days after sign-up.
+  expiresAt: u.matches > 0 ? null : u.created_at + UNVERIFIED_TTL_MS,
 });
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // ---------- Auth routes ----------
+app.get('/api/challenge', (req, res) => {
+  if (!challengeLimiter.hit(req.ip)) return res.status(429).json({ error: 'Too many sign-up attempts. Try again later.' });
+  const c = signup.issue(req.ip);
+  if (!c) return res.status(503).json({ error: 'Server busy. Try again in a minute.' });
+  res.json(c);
+});
+
 app.post('/api/register', wrap(async (req, res) => {
-  if (!registerLimiter.hit(req.ip)) return res.status(429).json({ error: 'Too many accounts created. Try later.' });
-  const { username, password } = req.body || {};
+  const { username, password, challenge, nonce } = req.body || {};
   const ue = validateUsername(username); if (ue) return res.status(400).json({ error: ue });
   const pe = validatePassword(password, username); if (pe) return res.status(400).json({ error: pe });
   if (q.userByName.get(username)) return res.status(409).json({ error: 'That username is taken.' });
+  if (!signup.verify(challenge, nonce)) return res.status(400).json({ error: 'Verification failed. Please try again.' });
+  signup.recordSignup(req.ip);
   const hash = await hashPassword(password);
   let user;
   try {

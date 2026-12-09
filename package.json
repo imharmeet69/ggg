@@ -1,0 +1,16 @@
+{
+  "name": "cat-royale",
+  "version": "1.0.0",
+  "description": "Online cartoon battle royale FPS: cats with water guns in a forest.",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning index.js"
+  },
+  "engines": { "node": ">=22.5" },
+  "dependencies": {
+    "express": "^5.1.0",
+    "three": "^0.187.0",
+    "ws": "^8.18.0"
+  }
+}

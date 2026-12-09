@@ -6,6 +6,8 @@ import { buildWorld, renderMinimap } from './scene.js';
 import { Game } from './game.js';
 import { sfx, unlockAudio, setVolume, getVolume } from './audio.js';
 import { $, $$, el, clear, show, toast } from './dom.js';
+import { solveChallenge } from './pow.js';
+import { MAPS, MAP_IDS, getWorld } from './world.js';
 import { getControlSetting, setControlSetting, getControlMode, detectTouchDevice, applyBodyClass } from './touch.js';
 
 const state = { user: null, ws: null, lobby: null, friends: { friends: [], incoming: [], outgoing: [] }, game: null, ctx: null, reconnectT: 1000, kicked: false };
@@ -73,10 +75,22 @@ function setupAuth() {
     const btn = $('#auth-submit');
     btn.disabled = true;
     try {
-      const r = await api(mode === 'login' ? 'login' : 'register', { username: user.value.trim(), password: pass.value });
+      const body = { username: user.value.trim(), password: pass.value };
+      if (mode === 'register') {
+        // Anti-bot check: the browser solves a small puzzle (a second or two).
+        btn.textContent = '🐾 Checking you are a real cat… 0%';
+        const ch = await api('challenge');
+        body.challenge = ch.id;
+        body.nonce = await solveChallenge(ch, (p) => { btn.textContent = `🐾 Checking you are a real cat… ${Math.round(p * 100)}%`; });
+        btn.textContent = 'Creating account…';
+      }
+      const r = await api(mode === 'login' ? 'login' : 'register', body);
       pass.value = ''; pass2.value = '';
       enterMenu(r.user);
-    } catch (ex) { err.textContent = ex.message; } finally { btn.disabled = false; }
+    } catch (ex) { err.textContent = ex.message; } finally {
+      btn.disabled = false;
+      btn.textContent = mode === 'login' ? 'Log in' : 'Create account';
+    }
   };
   setMode('login');
 }
@@ -137,7 +151,7 @@ async function enterMenu(user) {
   await loadFriends();
   if (!state.ws || state.ws.readyState > 1) connect();
   // build the 3D forest in the background so matches start instantly
-  setTimeout(() => ensureCtx(), 300);
+  setTimeout(() => useMap(MAP_IDS[0]), 300); // warm up the 3D engine while in the menu
 }
 
 function renderProfile() {
@@ -145,6 +159,17 @@ function renderProfile() {
   $('#me-name').textContent = u.username;
   $('#me-tag').textContent = u.tag;
   $('#me-stats').textContent = `🏆 ${u.stats.wins} wins · 💦 ${u.stats.kills} soaks · 🎮 ${u.stats.matches} matches`;
+  const v = $('#me-verified');
+  if (u.verified) {
+    v.textContent = '✅ Verified';
+    v.className = 'verify ok';
+    v.title = 'Your account is permanent.';
+  } else {
+    const days = Math.max(1, Math.ceil((u.expiresAt - Date.now()) / 86400_000));
+    v.textContent = `⚠️ Not verified — finish 1 match within ${days} day${days === 1 ? '' : 's'} to keep this account`;
+    v.className = 'verify warn';
+    v.title = 'New accounts that never play a match are deleted after 7 days.';
+  }
 }
 
 async function refreshMe() { try { state.user = (await api('me')).user; renderProfile(); } catch { /* ignore */ } }
@@ -230,6 +255,20 @@ function renderLobby() {
   } else {
     lob.append(el('p', { class: 'big', text: l.state === 'waiting' ? `Match starts in ${l.startsIn}s…` : 'Match in progress…' }),
       el('p', { class: 'muted', text: 'Waiting for other players. Bots fill the empty spots.' }));
+  }
+  // Map choice: the host picks for private lobbies; quick play is always a random map.
+  if (!l.isPublic) {
+    const maps = el('div', { class: 'maps' });
+    const choices = [...MAP_IDS.map((id) => ({ id, ...MAPS[id] })), { id: 'random', emoji: '🎲', name: 'Random', desc: 'Surprise me!' }];
+    for (const mp of choices) {
+      maps.append(el('button', {
+        type: 'button', class: `mapcard map-${mp.id} ${l.map === mp.id ? 'sel' : ''}`, disabled: !isHost && l.map !== mp.id,
+        title: mp.desc, onclick: () => { if (isHost && l.map !== mp.id) { sfx.click(); send({ t: 'lobby.map', map: mp.id }); } },
+      }, el('span', { class: 'mapemoji', text: mp.emoji }), el('b', { text: mp.name }), el('span', { class: 'muted small', text: mp.desc })));
+    }
+    lob.append(el('h3', { text: isHost ? 'Choose a map' : 'Map' }), maps);
+  } else {
+    lob.append(el('p', { class: 'muted', text: '🎲 Map: random' }));
   }
   const slots = el('div', { class: 'slots' });
   for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -400,19 +439,30 @@ function ensureCtx() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.08, 600);
   scene.add(camera);
-  const env = buildWorld(scene);
-  if (lowPower) env.sun.shadow.mapSize.set(1024, 1024);
-  const minimapImg = renderMinimap(320);
   addEventListener('resize', () => {
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   });
-  state.ctx = { renderer, scene, camera, env, minimapImg };
+  state.ctx = { renderer, scene, camera, env: null, minimapImg: null, lowPower };
   return state.ctx;
 }
 
-function startGame(init) {
+// Builds (or swaps to) the scenery for one map. Only one map is kept in memory.
+function useMap(mapId) {
   const ctx = ensureCtx();
+  const id = Object.hasOwn(MAPS, mapId) ? mapId : MAP_IDS[0];
+  if (ctx.env && ctx.env.mapId === id) return ctx;
+  if (ctx.env) ctx.env.dispose();
+  const W = getWorld(id);
+  ctx.env = buildWorld(ctx.scene, W);
+  if (ctx.lowPower) ctx.env.sun.shadow.mapSize.set(1024, 1024);
+  ctx.minimapImg = renderMinimap(W, 320);
+  ctx.world = W;
+  return ctx;
+}
+
+function startGame(init) {
+  const ctx = useMap(init.map);
   if (state.game) state.game.dispose();
   applyBodyClass();
   showScreen('game');
