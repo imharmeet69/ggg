@@ -1,5 +1,5 @@
 // Builds the static cartoon forest: terrain, rivers, trees, rocks, sheds, sky.
-import * as THREE from '/vendor/three/three.module.js';
+import * as THREE from './three.module.js';
 import * as W from './world.js';
 import { toon, toonGradient, outlineMat, outline } from './models.js';
 

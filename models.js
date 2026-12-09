@@ -1,5 +1,5 @@
 // Cartoon models built from simple shapes: cats, water guns, loot.
-import * as THREE from '/vendor/three/three.module.js';
+import * as THREE from './three.module.js';
 import { BREEDS, WEAPONS } from './config.js';
 
 let gradient = null;

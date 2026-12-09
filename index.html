@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#5ec8ff">
   <title>Cat Royale — Water Gun Battle Royale</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <!-- ============ AUTH ============ -->
@@ -16,6 +16,12 @@
     <div class="auth-card">
       <h1 class="logo">CAT ROYALE <span>🐾💦</span></h1>
       <p class="tagline">10 cats. 1 forest. Lots of water guns. Last dry cat wins!</p>
+      <div id="no-server" class="no-server hidden">
+        <b>⚠️ The game server isn't running here.</b>
+        <p>This page is only the game's front end. Logins, friends and matches need the Cat Royale server (Node.js),
+          which GitHub Pages can't run. Open the game from your server link instead (for example your Render link),
+          or run <code>npm start</code> and visit <code>http://localhost:3000</code>.</p>
+      </div>
       <div class="tabs">
         <button id="tab-login" type="button" class="tab active">Log in</button>
         <button id="tab-register" type="button" class="tab">Sign up</button>
@@ -161,6 +167,6 @@
   <div id="rotate-hint"><div>📱↻<br>Turn your device sideways to play</div></div>
   <div id="invite" class="hidden"></div>
   <div id="toast"></div>
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

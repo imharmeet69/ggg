@@ -1,5 +1,5 @@
 // In-match client: movement, shooting, rendering other cats, HUD.
-import * as THREE from '/vendor/three/three.module.js';
+import * as THREE from './three.module.js';
 import { BREEDS, WEAPONS, WEAPON_IDS, ITEMS, PLAYER, RARITY_COLORS, TREAT_IDS } from './config.js';
 import * as W from './world.js';
 import { makeCat, animateCat, makeGun, makeLootMesh, toon } from './models.js';

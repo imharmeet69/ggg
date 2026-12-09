@@ -115,5 +115,6 @@ Every file is in one folder (no subfolders), so the whole project can be uploade
 | `index.js`, `auth.js`, `db.js`, `hub.js`, `match.js`, `bot.js` | Server (runs on Node.js, never sent to browsers) |
 | `config.js`, `world.js` | Shared by server and browser (breeds, guns, forest map) |
 | `index.html`, `style.css`, `app.js`, `game.js`, `touch.js`, `models.js`, `scene.js`, `audio.js`, `dom.js` | Browser game |
+| `three.module.js`, `three.core.js` | three.js 3D library (copied in so the page also loads without `node_modules`) |
 
 If you add a new browser file, add its name to the `CLIENT_FILES` list in `index.js`.

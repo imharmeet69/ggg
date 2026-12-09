@@ -1,5 +1,5 @@
 // Menus, login, friends, lobbies and the WebSocket connection.
-import * as THREE from '/vendor/three/three.module.js';
+import * as THREE from './three.module.js';
 import { BREEDS, BREED_IDS, MAX_PLAYERS } from './config.js';
 import { makeCat, animateCat, makeGun } from './models.js';
 import { buildWorld, renderMinimap } from './scene.js';
@@ -11,8 +11,9 @@ import { getControlSetting, setControlSetting, getControlMode, detectTouchDevice
 const state = { user: null, ws: null, lobby: null, friends: { friends: [], incoming: [], outgoing: [] }, game: null, ctx: null, reconnectT: 1000, kicked: false };
 
 // ---------- API ----------
+// Relative URLs so the game also works when hosted under a sub-path.
 async function api(path, body, method = body ? 'POST' : 'GET') {
-  const res = await fetch(`/api/${path}`, {
+  const res = await fetch(`api/${path}`, {
     method, headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin',
   });
@@ -83,7 +84,8 @@ function setupAuth() {
 // ---------- WebSocket ----------
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const ws = new WebSocket(`${proto}://${location.host}/ws`);
+  const base = location.pathname.replace(/[^/]*$/, '');
+  const ws = new WebSocket(`${proto}://${location.host}${base}ws`);
   state.ws = ws;
   ws.onopen = () => { state.reconnectT = 1000; $('#conn').textContent = '🟢 Online'; };
   ws.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } onMessage(m); };
@@ -429,6 +431,12 @@ async function boot() {
   setupAuth();
   setupMenuButtons();
   setInterval(() => send({ t: 'ping', n: Date.now() }), 20000);
-  try { const r = await api('session'); if (r.user) enterMenu(r.user); else showScreen('auth'); } catch { showScreen('auth'); }
+  let r;
+  try { r = await api('session'); } catch { r = null; }
+  if (r && 'user' in r) { if (r.user) enterMenu(r.user); else showScreen('auth'); return; }
+  // No game server answered (for example on GitHub Pages, which only hosts static files).
+  showScreen('auth');
+  show($('#no-server'), true);
+  $('#auth-submit').disabled = true;
 }
 boot();
