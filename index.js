@@ -10,7 +10,7 @@ import {
   RateLimiter, LoginGuard, SignupChallenges,
 } from './auth.js';
 import { Hub } from './hub.js';
-import { BREEDS } from './config.js';
+import { BREEDS, GAME_VERSION } from './config.js';
 import { getWorld, MAP_IDS } from './world.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -176,6 +176,7 @@ app.post('/api/password', auth, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+app.get('/api/version', (req, res) => res.json({ version: GAME_VERSION }));
 app.get('/api/me', auth, (req, res) => res.json({ user: publicUser(req.user) }));
 // Like /api/me but answers 200 when logged out (used on page load).
 app.get('/api/session', (req, res) => {
@@ -280,4 +281,4 @@ server.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => hub.connect(ws, s.user, s.tokenHash));
 });
 
-server.listen(PORT, () => console.log(`🐱 Cat Royale running on http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`🐱 Cat Royale v${GAME_VERSION} running on http://localhost:${PORT}`));

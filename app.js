@@ -1,6 +1,6 @@
 // Menus, login, friends, lobbies and the WebSocket connection.
 import * as THREE from './three.module.js';
-import { BREEDS, BREED_IDS, MAX_PLAYERS } from './config.js';
+import { BREEDS, BREED_IDS, MAX_PLAYERS, GAME_VERSION } from './config.js';
 import { makeCat, animateCat, makeGun } from './models.js';
 import { buildWorld, renderMinimap } from './scene.js';
 import { Game } from './game.js';
@@ -8,6 +8,8 @@ import { sfx, unlockAudio, setVolume, getVolume } from './audio.js';
 import { $, $$, el, clear, show, toast } from './dom.js';
 import { solveChallenge } from './pow.js';
 import { MAPS, MAP_IDS, getWorld } from './world.js';
+
+document.getElementById('version').textContent = `v${GAME_VERSION}`;
 import { getControlSetting, setControlSetting, getControlMode, detectTouchDevice, applyBodyClass } from './touch.js';
 
 const state = { user: null, ws: null, lobby: null, friends: { friends: [], incoming: [], outgoing: [] }, game: null, ctx: null, reconnectT: 1000, kicked: false };

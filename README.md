@@ -1,4 +1,4 @@
-# 🐾💦 Cat Royale
+# 🐾💦 Cat Royale v2
 
 An online, cartoon-style first-person **battle royale** where the players are **cats** and the weapons are **water guns**.
 10 cats drop into a forest, and the last dry cat wins. It's solo only: everyone fights everyone, friends included.
@@ -101,6 +101,12 @@ Have your own domain? Point it at the VM's IP and run with `DOMAIN=play.yourdoma
 
 **Easiest: Render.** This repo includes `render.yaml`. Sign in at render.com with GitHub, click **New → Blueprint**,
 pick this repository and confirm. You'll get a link like `https://cat-royale.onrender.com`.
+
+**Render not updating?** Open `https://YOUR-APP.onrender.com/api/version`. It should say `{"version":"2.0.0"}`. If it doesn't:
+1. In Render, open your service → **Settings → Build & Deploy**, and check that **Repository** is the repo you push to (for example `imharmeet69/ggg`), **Branch** is `main`, and **Auto-Deploy** is *On Commit*.
+2. Click **Manual Deploy → Deploy latest commit**.
+3. If the deploy fails, open **Logs**. Settings Render needs if you made the service by hand instead of with the Blueprint: Build `npm install`, Start `npm start`, and the environment variable `NODE_VERSION` = `22`.
+The game's version is also shown in the bottom-left corner of the menu.
 
 Friends need to reach your server. Options:
 

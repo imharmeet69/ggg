@@ -2,8 +2,18 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const dir = process.env.DATA_DIR || path.resolve('data');
-fs.mkdirSync(dir, { recursive: true });
+// DATA_DIR is where accounts are saved (a disk on Render, /var/lib/cat-royale on Oracle).
+// If that folder can't be created (e.g. Render's free plan has no disk), fall back to ./data
+// instead of crashing, so the server still starts.
+let dir = process.env.DATA_DIR || path.resolve('data');
+try {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.accessSync(dir, fs.constants.W_OK);
+} catch (e) {
+  console.warn(`⚠️  Can't use DATA_DIR "${dir}" (${e.code}). Saving to ./data instead — accounts are lost when this server restarts.`);
+  dir = path.resolve('data');
+  fs.mkdirSync(dir, { recursive: true });
+}
 
 export const db = new DatabaseSync(path.join(dir, 'cat-royale.db'));
 db.exec(`
