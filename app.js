@@ -310,11 +310,16 @@ function renderLobby() {
   for (let i = 0; i < MAX_PLAYERS; i++) {
     const m = l.members[i];
     if (m) {
-      slots.append(el('div', { class: `pslot ${m.id === state.user.id ? 'me' : ''}` },
+      const isHostSlot = m.id === l.hostId;
+      slots.append(el('div', { class: `pslot ${m.id === state.user.id ? 'me' : ''} ${!l.isPublic && !isHostSlot ? (m.ready ? 'is-ready' : 'not-ready') : ''}` },
         el('span', { class: 'swatch', dataset: { breed: m.breed } }),
-        el('b', { text: m.username }), m.id === l.hostId && !l.isPublic ? el('span', { class: 'crown', text: '👑' }) : null,
+        el('b', { text: m.username }), isHostSlot && !l.isPublic ? el('span', { class: 'crown', text: '👑 Host' }) : null,
         el('span', { class: 'muted small', text: BREEDS[m.breed]?.name ?? '' }),
-        isHost && !l.isPublic && m.id !== state.user.id ? el('button', { class: 'x', title: 'Remove', text: '✕', onclick: () => send({ t: 'lobby.kick', userId: m.id }) }) : null));
+        !l.isPublic && !isHostSlot ? el('span', { class: `rtag ${m.ready ? 'ok' : 'wait'}`, text: m.ready ? '✅ Ready' : '⏳ Not ready' }) : null,
+        isHost && !l.isPublic && m.id !== state.user.id ? el('button', {
+          class: 'kick', title: `Kick ${m.username} out of the lobby`, text: '🚫 Kick',
+          onclick: () => { if (confirm(`Kick ${m.username} out of the lobby? They can only come back if you invite them again.`)) send({ t: 'lobby.kick', userId: m.id }); },
+        }) : null));
     } else slots.append(el('div', { class: 'pslot bot' }, el('span', { text: '🤖' }), el('span', { class: 'muted', text: 'Bot will fill this spot' })));
   }
   lob.append(slots);
@@ -324,8 +329,19 @@ function renderLobby() {
       ...['easy', 'normal', 'hard'].map((d) => el('option', { value: d, selected: l.difficulty === d, text: `Bots: ${d}` })));
     sel.onchange = () => send({ t: 'lobby.difficulty', d: sel.value });
     row.append(sel);
-    if (isHost) row.append(el('button', { class: 'btn big', disabled: l.state !== 'waiting', text: l.state === 'waiting' ? `Start match (${l.members.length} + ${MAX_PLAYERS - l.members.length} bots)` : 'Match in progress', onclick: () => { sfx.click(); send({ t: 'lobby.start' }); } }));
-    else row.append(el('p', { class: 'muted', text: l.state === 'waiting' ? 'Waiting for the host to start…' : 'Match in progress…' }));
+    if (isHost) {
+      const waiting = l.notReady || 0;
+      const text = l.state !== 'waiting' ? 'Match in progress'
+        : waiting ? `⏳ Waiting for ${waiting} ${waiting === 1 ? 'player' : 'players'} to get ready…`
+          : `▶ Start match (${l.members.length} + ${MAX_PLAYERS - l.members.length} bots)`;
+      row.append(el('button', { class: 'btn big', disabled: l.state !== 'waiting' || waiting > 0, text, onclick: () => { sfx.click(); send({ t: 'lobby.start' }); } }));
+    } else if (l.state === 'waiting') {
+      const meReady = !!l.members.find((x) => x.id === state.user.id)?.ready;
+      row.append(el('button', {
+        class: `btn big ${meReady ? 'ghost' : 'ready-btn'}`, text: meReady ? '❌ Not ready' : '✅ I\'m ready!',
+        onclick: () => { sfx.click(); send({ t: 'lobby.ready', on: !meReady }); },
+      }), el('p', { class: 'muted small', text: meReady ? 'Waiting for the others and the host to start…' : 'Press Ready so the host can start the match.' }));
+    } else row.append(el('p', { class: 'muted', text: 'Match in progress…' }));
   }
   row.append(el('button', { class: 'btn ghost', text: 'Leave', onclick: () => send({ t: 'lobby.leave' }) }));
   lob.append(row);

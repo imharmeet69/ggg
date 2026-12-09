@@ -358,3 +358,15 @@ body.in-game .version-tag { display: none; }
 .guest-btn { width: 100%; }
 .center { text-align: center; }
 .verify.guest { color: #6a5acd; font-weight: 700; }
+
+/* ---------- Lobby ready / kick ---------- */
+.pslot.is-ready { border-color: #2e9e5b; background: #eafbf0; }
+.pslot .rtag { margin-left: auto; font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.pslot .rtag.ok { background: #c9f2d7; color: #1d6b3b; }
+.pslot .rtag.wait { background: #ffeccc; color: #9a5a12; }
+.pslot .crown { font-size: 12px; font-weight: 800; color: #b8860b; }
+.pslot .kick { border: 2px solid var(--ink); background: #ffe1e6; color: #b0213c; border-radius: 8px; font: inherit; font-size: 12px;
+  font-weight: 800; padding: 2px 8px; cursor: pointer; white-space: nowrap; }
+.pslot .rtag + .kick { margin-left: 6px; }
+.pslot .kick:hover { background: #ffc2cc; }
+.ready-btn { background: #3ccf7a; }

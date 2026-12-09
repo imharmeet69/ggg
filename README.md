@@ -21,6 +21,7 @@ An online, cartoon-style first-person **battle royale** where the players are **
 - **Water guns:** Squirt Pistol, Splash Rifle (auto), Super Soaker (shotgun), Hydro Sniper (scope), and Balloon Lobber (splash damage). Each gun has a see-through tank that shows how much water is left.
 - **Water:** guns get filled at **rivers**. Stand in the water and press **R** to fill up for free, and your reserve tops up on its own. **Water bottles** found as loot let you carry spare water.
 - **Healing treats:** 🐟 Fish Treat (+20), 🥫 Tuna Can (+50), 🍪 Catnip Cookie (+30 and a speed boost).
+- **Private lobby Ready check & Kick:** players press ✅ I'm ready!, the match can only start once everyone is ready, and the host can kick anyone (they can't rejoin unless re-invited).
 - **4 maps** (240 × 240 m each, small enough that you find fights fast). The lobby host picks one, or Random. Quick Play is always random.
   | Map | Look |
   |---|---|
@@ -125,7 +126,7 @@ Friends need to reach your server. Options:
    A `Dockerfile` is included: `docker build -t cat-royale . && docker run -p 3000:3000 -v catdata:/data -e COOKIE_SECURE=1 cat-royale`.
 2. **Quick test from home:** run it on your PC and share it with a tunnel such as Cloudflare Tunnel or ngrok, which also gives you HTTPS.
 
-Then everyone signs up, shares their Player ID, and adds each other as friends. One person creates a private lobby and invites the rest. The host presses Start, and bots fill the empty seats up to 10.
+Then everyone signs up, shares their Player ID, and adds each other as friends. One person creates a private lobby and invites the rest. Everyone except the host presses **✅ I'm ready!** The host's Start button stays locked ("Waiting for N players to get ready…") until every player is ready; then the host presses Start and bots fill the empty seats up to 10. The host can **🚫 Kick** any player from the lobby. A kicked player can't rejoin with the code unless the host invites them again.
 
 ## Security
 

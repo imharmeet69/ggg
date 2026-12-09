@@ -25,6 +25,8 @@ class Lobby {
     this.state = 'waiting';
     this.startAt = isPublic ? Date.now() + QUICK_COUNTDOWN * 1000 : null;
     this.match = null;
+    this.ready = new Set();  // private lobbies: members (not the host) who pressed Ready
+    this.banned = new Set(); // kicked by the host: can't rejoin this lobby unless invited again
     hub.lobbies.set(this.code, this);
   }
   view() {
@@ -34,10 +36,13 @@ class Lobby {
       max: MAX_PLAYERS,
       members: this.members.map((id) => {
         const c = this.hub.clients.get(id);
-        return { id, username: c?.user.username ?? '?', tag: c?.user.tag ?? '', breed: c?.user.breed ?? 'tabby' };
+        return { id, username: c?.user.username ?? '?', tag: c?.user.tag ?? '', breed: c?.user.breed ?? 'tabby', ready: id === this.hostId || this.ready.has(id) };
       }),
+      notReady: this.notReady().length,
     };
   }
+  /** Non-host members who still need to press Ready. */
+  notReady() { return this.members.filter((id) => id !== this.hostId && !this.ready.has(id)); }
   broadcast() {
     const v = this.view();
     for (const id of this.members) this.hub.clients.get(id)?.send({ t: 'lobby', lobby: v });
@@ -151,6 +156,7 @@ export class Hub {
         if (!l || l.isPublic) return c.send({ t: 'error', msg: 'Lobby not found.' });
         if (l.state !== 'waiting') return c.send({ t: 'error', msg: 'That match already started. Wait for it to end.' });
         if (l.members.length >= MAX_PLAYERS) return c.send({ t: 'error', msg: 'Lobby is full.' });
+        if (l.banned.has(c.user.id)) return c.send({ t: 'error', msg: 'The host removed you from that lobby.' });
         if (c.lobby === l) return;
         if (c.lobby) this.leaveLobby(c);
         this.joinLobby(c, l);
@@ -168,6 +174,7 @@ export class Hub {
         c.inviteTimes.push(now);
         const target = this.clients.get(id);
         if (!target) return c.send({ t: 'error', msg: 'That friend is offline.' });
+        l.banned.delete(id); // inviting someone again lets them back in
         target.send({ t: 'invite', from: c.user.username, code: l.code });
         c.send({ t: 'toast', msg: `Invite sent to ${target.user.username}!` });
         break;
@@ -189,13 +196,28 @@ export class Hub {
         const l = c.lobby;
         const id = Number(m.userId);
         if (!l || l.isPublic || l.hostId !== c.user.id || id === c.user.id || !l.members.includes(id)) return;
+        l.banned.add(id);
         const t = this.clients.get(id);
-        if (t) { this.leaveLobby(t); t.send({ t: 'lobby', lobby: null }); t.send({ t: 'error', msg: 'You were removed from the lobby.' }); }
+        if (t && t.lobby === l) { this.leaveLobby(t); t.send({ t: 'lobby', lobby: null }); t.send({ t: 'error', msg: 'The host removed you from the lobby.' }); }
+        else { l.members = l.members.filter((x) => x !== id); l.ready.delete(id); l.broadcast(); } // offline: just drop them
+        c.send({ t: 'toast', msg: 'Player removed from the lobby.' });
+        break;
+      }
+      case 'lobby.ready': {
+        const l = c.lobby;
+        if (!l || l.isPublic || l.state !== 'waiting' || l.hostId === c.user.id) return;
+        if (m.on) l.ready.add(c.user.id); else l.ready.delete(c.user.id);
+        l.broadcast();
         break;
       }
       case 'lobby.start': {
         const l = c.lobby;
         if (!l || l.isPublic || l.hostId !== c.user.id || l.state !== 'waiting') return;
+        const waiting = l.notReady();
+        if (waiting.length) {
+          const names = waiting.map((id) => this.clients.get(id)?.user.username ?? '?').join(', ');
+          return c.send({ t: 'error', msg: `Everyone must be ready first. Waiting for: ${names}` });
+        }
         this.startMatch(l);
         break;
       }
@@ -205,6 +227,7 @@ export class Hub {
 
   joinLobby(c, l) {
     l.members.push(c.user.id);
+    l.ready.delete(c.user.id);
     if (!l.hostId) l.hostId = c.user.id;
     c.lobby = l;
     l.broadcast();
@@ -217,7 +240,8 @@ export class Hub {
     c.lobby = null;
     if (!l) return;
     l.members = l.members.filter((id) => id !== c.user.id);
-    if (l.hostId === c.user.id) l.hostId = l.members[0] ?? null;
+    l.ready.delete(c.user.id);
+    if (l.hostId === c.user.id) { l.hostId = l.members[0] ?? null; l.ready.delete(l.hostId); }
     if (l.members.length === 0 && !l.match) this.lobbies.delete(l.code);
     else l.broadcast();
     this.notifyPresence(c.user.id);
@@ -261,6 +285,7 @@ export class Hub {
           for (const id of l.members) { const c = this.clients.get(id); if (c && c.lobby === l) { c.lobby = null; c.send({ t: 'lobby', lobby: null }); } }
         } else {
           l.state = 'waiting';
+          l.ready.clear(); // everyone readies up again for the next match
           if (l.members.length === 0) this.lobbies.delete(l.code); else l.broadcast();
         }
       },
