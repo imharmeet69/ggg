@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#5ec8ff">
+  <title>Cat Royale — Water Gun Battle Royale</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- ============ AUTH ============ -->
+  <section id="auth" class="screen hidden">
+    <div class="auth-card">
+      <h1 class="logo">CAT ROYALE <span>🐾💦</span></h1>
+      <p class="tagline">10 cats. 1 forest. Lots of water guns. Last dry cat wins!</p>
+      <div class="tabs">
+        <button id="tab-login" type="button" class="tab active">Log in</button>
+        <button id="tab-register" type="button" class="tab">Sign up</button>
+      </div>
+      <form id="auth-form" autocomplete="on">
+        <label class="field">Username
+          <input id="auth-user" name="username" autocomplete="username" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_]{3,16}">
+        </label>
+        <label class="field">Password
+          <input id="auth-pass" name="password" type="password" required maxlength="128">
+        </label>
+        <div id="register-extra" class="hidden">
+          <meter id="pw-meter" min="0" max="6" low="3" high="5" optimum="6" value="0"></meter>
+          <p id="pw-rules" class="muted small">Use 10+ characters with upper &amp; lower case, a number and a symbol.</p>
+          <label class="field">Confirm password
+            <input id="auth-pass2" type="password" autocomplete="new-password" maxlength="128">
+          </label>
+        </div>
+        <p id="auth-error" class="error"></p>
+        <button id="auth-submit" class="btn big" type="submit">Log in</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ MENU ============ -->
+  <section id="menu" class="screen hidden">
+    <header class="topbar">
+      <div class="logo small">CAT ROYALE <span>🐾💦</span></div>
+      <div class="me-chip">
+        <div><b id="me-name"></b> <span class="muted">ID:</span> <code id="me-tag"></code>
+          <button id="copy-tag" class="btn small ghost" type="button">Copy ID</button></div>
+        <div id="me-stats" class="muted small"></div>
+      </div>
+      <div class="top-right"><span id="conn" class="small">…</span>
+        <button id="btn-account" class="btn small ghost" type="button">⚙️ Account</button></div>
+    </header>
+    <main class="menu-grid">
+      <div class="card">
+        <h2>Choose your cat</h2>
+        <canvas id="preview" width="260" height="260"></canvas>
+        <div id="breed-list"></div>
+        <div id="breed-info"></div>
+      </div>
+      <div class="card center-col">
+        <div id="play-panel">
+          <h2>Play</h2>
+          <button id="btn-quick" class="btn big" type="button">⚡ Quick Play</button>
+          <p class="muted small">Join a public match. Empty spots are filled with bots after 25 seconds.</p>
+          <button id="btn-create" class="btn big alt" type="button">🏠 Create private lobby</button>
+          <p class="muted small">Play with your friends — any number from 1 to 10. Bots fill the rest. Everyone is on their own!</p>
+          <div class="controls-pick">
+            <span>🎮 Controls:</span>
+            <div class="seg" id="controls-mode">
+              <button type="button" data-mode="auto">Auto</button>
+              <button type="button" data-mode="pc">🖱️ PC</button>
+              <button type="button" data-mode="mobile">📱 Mobile</button>
+            </div>
+          </div>
+          <p id="controls-hint" class="muted small"></p>
+          <form id="join-form" class="inline">
+            <input id="join-code" placeholder="Lobby code" maxlength="6" autocomplete="off">
+            <button class="btn" type="submit">Join</button>
+          </form>
+          <div class="howto">
+            <h3>How to play</h3>
+            <ul>
+              <li>💦 Squirt other cats with water guns. When their <b>dry meter</b> hits zero they're soaked and out!</li>
+              <li>🏞️ Guns are filled with water. Stand in a <b>river</b> and press <b>R</b> to fill up for free.</li>
+              <li>🧴 Grab <b>water bottles</b> to carry spare water. 🐟🥫🍪 <b>Treats</b> dry you off (heal).</li>
+              <li>🛁 Stay inside the circle — the <b>Bath Storm</b> outside will soak you!</li>
+            </ul>
+          </div>
+        </div>
+        <div id="lobby-panel" class="hidden"></div>
+      </div>
+      <div class="card">
+        <h2>Friends</h2>
+        <form id="add-friend" class="inline">
+          <input id="friend-tag" placeholder="Friend's ID (CAT-XXXXXX)" maxlength="10" autocomplete="off">
+          <button class="btn" type="submit">Add</button>
+        </form>
+        <div id="friends-list"></div>
+      </div>
+    </main>
+    <div id="account" class="overlay hidden">
+      <div class="panel">
+        <h2>Account</h2>
+        <form id="pw-form">
+          <label class="field">Current password <input id="pw-cur" type="password" autocomplete="current-password" required maxlength="128"></label>
+          <label class="field">New password <input id="pw-new" type="password" autocomplete="new-password" required maxlength="128"></label>
+          <p id="pw-msg" class="muted small"></p>
+          <button class="btn" type="submit">Change password</button>
+        </form>
+        <label class="field">Sound volume <input id="volume" type="range" min="0" max="1" step="0.05"></label>
+        <div class="row">
+          <button id="btn-logout" class="btn ghost" type="button">Log out</button>
+          <button id="btn-logout-all" class="btn ghost" type="button">Log out everywhere</button>
+          <button id="account-close" class="btn" type="button">Close</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ GAME ============ -->
+  <section id="game" class="screen hidden">
+    <div id="hud" class="hidden">
+      <div id="watertint"></div>
+      <div id="stormtint"></div>
+      <div id="scope" class="hidden"></div>
+      <div id="crosshair"></div>
+      <div id="hitmarker"></div>
+      <div id="dmgdir"></div>
+      <div id="topleft">
+        <div id="alive"></div>
+        <div id="mykills"></div>
+        <div id="zoneinfo"></div>
+        <div id="poi"></div>
+      </div>
+      <canvas id="minimap" width="200" height="200"></canvas>
+      <div id="killfeed"></div>
+      <div id="center-msg"></div>
+      <div id="prompt" class="hidden"></div>
+      <div id="progress" class="hidden"><div class="bar"><div class="fill"></div></div><span></span></div>
+      <div id="bottom">
+        <div class="label">DRY METER</div>
+        <div id="hpbar"><div id="hpfill"></div></div>
+        <span id="hptext"></span>
+      </div>
+      <div id="rightbottom">
+        <div id="slots"></div>
+        <div id="reserve"></div>
+        <div id="treats"></div>
+      </div>
+      <div id="floaters"></div>
+    </div>
+    <div id="clicktoplay" class="overlay"></div>
+    <div id="pause" class="overlay hidden"></div>
+    <div id="deathscreen" class="overlay hidden"></div>
+    <div id="endscreen" class="overlay hidden"></div>
+    <div id="bigmap" class="overlay hidden"><canvas width="640" height="640"></canvas></div>
+  </section>
+
+  <div id="rotate-hint"><div>📱↻<br>Turn your device sideways to play</div></div>
+  <div id="invite" class="hidden"></div>
+  <div id="toast"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

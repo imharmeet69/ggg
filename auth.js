@@ -1,0 +1,149 @@
+import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+import { q } from './db.js';
+
+const scrypt = promisify(crypto.scrypt);
+const SCRYPT = { N: 32768, r: 8, p: 1, maxmem: 96 * 1024 * 1024 };
+const KEYLEN = 64;
+export const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+export const COOKIE_NAME = 'cr_sid';
+
+// ---------- Passwords ----------
+export async function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const key = await scrypt(password.normalize('NFKC'), salt, KEYLEN, SCRYPT);
+  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('base64')}$${key.toString('base64')}`;
+}
+
+export async function verifyPassword(password, stored) {
+  const parts = String(stored).split('$');
+  if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
+  const [, N, r, p, saltB64, keyB64] = parts;
+  const expected = Buffer.from(keyB64, 'base64');
+  const key = await scrypt(password.normalize('NFKC'), Buffer.from(saltB64, 'base64'), expected.length,
+    { N: +N, r: +r, p: +p, maxmem: SCRYPT.maxmem });
+  return crypto.timingSafeEqual(key, expected);
+}
+
+// Used so that a login for an unknown user takes as long as a real one.
+let dummyHash = null;
+export async function dummyVerify(password) {
+  if (!dummyHash) dummyHash = await hashPassword('dummy-password-0');
+  await verifyPassword(password, dummyHash);
+  return false;
+}
+
+const COMMON = new Set(['password', 'password1', '12345678', '123456789', 'qwerty123', 'iloveyou1',
+  'abc12345', 'password123', 'letmein1', 'welcome1', 'meow1234', 'kitty123', 'catcat12', 'admin123']);
+
+export function validateUsername(u) {
+  if (typeof u !== 'string') return 'Username is required.';
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(u)) return 'Username must be 3-16 letters, numbers or _.';
+  return null;
+}
+
+export function validatePassword(pw, username = '') {
+  if (typeof pw !== 'string') return 'Password is required.';
+  if (pw.length < 10) return 'Password must be at least 10 characters.';
+  if (pw.length > 128) return 'Password must be at most 128 characters.';
+  if (!/[a-z]/.test(pw) || !/[A-Z]/.test(pw)) return 'Password needs both upper and lower case letters.';
+  if (!/[0-9]/.test(pw)) return 'Password needs at least one number.';
+  if (!/[^A-Za-z0-9]/.test(pw)) return 'Password needs at least one symbol (like ! ? # @).';
+  if (username && pw.toLowerCase().includes(username.toLowerCase())) return 'Password must not contain your username.';
+  if (COMMON.has(pw.toLowerCase())) return 'That password is too common.';
+  return null;
+}
+
+// ---------- Player IDs ----------
+const TAG_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export function newPlayerTag() {
+  for (;;) {
+    const bytes = crypto.randomBytes(6);
+    let s = '';
+    for (const b of bytes) s += TAG_ALPHABET[b % TAG_ALPHABET.length];
+    const tag = `CAT-${s}`;
+    if (!q.userByTag.get(tag)) return tag;
+  }
+}
+
+// ---------- Sessions ----------
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+export function createSession(userId) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const now = Date.now();
+  q.insertSession.run(sha256(token), userId, now, now + SESSION_TTL_MS, now);
+  return token;
+}
+
+export function getSessionUser(token) {
+  if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
+  const h = sha256(token);
+  const s = q.sessionByHash.get(h);
+  if (!s) return null;
+  const now = Date.now();
+  if (s.expires_at < now) { q.deleteSession.run(h); return null; }
+  if (now - s.last_seen > 60_000) q.touchSession.run(now, h);
+  const user = q.userById.get(s.user_id);
+  return user ? { user, tokenHash: h } : null;
+}
+
+export const destroySession = (token) => q.deleteSession.run(sha256(token));
+export const tokenHash = sha256;
+
+export function parseCookies(header) {
+  const out = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    const k = part.slice(0, i).trim();
+    const v = part.slice(i + 1).trim();
+    try { out[k] = decodeURIComponent(v); } catch { /* ignore bad cookie */ }
+  }
+  return out;
+}
+
+export function sessionCookie(token, secure, maxAgeMs = SESSION_TTL_MS) {
+  return [
+    `${COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/', 'HttpOnly', 'SameSite=Strict',
+    `Max-Age=${Math.floor(maxAgeMs / 1000)}`,
+    secure ? 'Secure' : '',
+  ].filter(Boolean).join('; ');
+}
+
+// ---------- Rate limiting ----------
+export class RateLimiter {
+  constructor(limit, windowMs) { this.limit = limit; this.windowMs = windowMs; this.map = new Map(); }
+  hit(key) {
+    const now = Date.now();
+    let e = this.map.get(key);
+    if (!e || e.reset < now) { e = { n: 0, reset: now + this.windowMs }; this.map.set(key, e); }
+    e.n++;
+    return e.n <= this.limit;
+  }
+  retryAfter(key) {
+    const e = this.map.get(key);
+    return e ? Math.max(0, Math.ceil((e.reset - Date.now()) / 1000)) : 0;
+  }
+  reset(key) { this.map.delete(key); }
+  sweep() { const now = Date.now(); for (const [k, e] of this.map) if (e.reset < now) this.map.delete(k); }
+}
+
+// Per-account lockout with growing lock time after repeated failures.
+export class LoginGuard {
+  constructor() { this.map = new Map(); }
+  locked(name) {
+    const e = this.map.get(name.toLowerCase());
+    return e && e.until > Date.now() ? Math.ceil((e.until - Date.now()) / 1000) : 0;
+  }
+  fail(name) {
+    const k = name.toLowerCase();
+    const e = this.map.get(k) || { fails: 0, until: 0, locks: 0 };
+    e.fails++;
+    if (e.fails >= 5) { e.locks++; e.until = Date.now() + Math.min(15, 2 ** e.locks) * 60_000; e.fails = 0; }
+    this.map.set(k, e);
+  }
+  success(name) { this.map.delete(name.toLowerCase()); }
+}

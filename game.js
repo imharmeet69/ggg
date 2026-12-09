@@ -1,0 +1,942 @@
+// In-match client: movement, shooting, rendering other cats, HUD.
+import * as THREE from '/vendor/three/three.module.js';
+import { BREEDS, WEAPONS, WEAPON_IDS, ITEMS, PLAYER, RARITY_COLORS, TREAT_IDS } from './config.js';
+import * as W from './world.js';
+import { makeCat, animateCat, makeGun, makeLootMesh, toon } from './models.js';
+import { sfx } from './audio.js';
+import { $, el, clear, show } from './dom.js';
+import { TouchControls, getControlMode, goFullscreenLandscape } from './touch.js';
+
+const SEND_RATE = 1 / 20;
+const INTERP_DELAY = 0.12;
+const TREAT_EMOJI = { fish: '🐟', tuna: '🥫', catnip: '🍪' };
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const lerpAngle = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
+
+export class Game {
+  constructor(ctx, init, send, onExit) {
+    this.ctx = ctx; this.send = send; this.onExit = onExit;
+    const { renderer, scene, camera } = ctx;
+    this.renderer = renderer; this.scene = scene; this.camera = camera;
+    this.dyn = new THREE.Group();
+    scene.add(this.dyn);
+    this.myId = init.you;
+    this.playersInfo = new Map(init.players.map((p) => [p.id, p]));
+    this.myBreed = this.playersInfo.get(this.myId).breed;
+    this.scale = BREEDS[this.myBreed].scale;
+    this.pos = { x: init.spawn[0], y: init.spawn[1], z: init.spawn[2] };
+    this.vy = 0; this.onGround = true;
+    this.yaw = init.spawn[3]; this.pitch = 0;
+    this.me = { hp: 100, maxHp: 100, alive: true, slots: [{ type: 'pistol', tank: 14 }, null], slot: 0, reserve: 30, maxReserve: 120, treats: { fish: 1, tuna: 0, catnip: 0 }, kills: 0, using: null, reloading: null, boost: 0 };
+    this.keys = {};
+    this.mouseDown = false; this.mouseClicked = false; this.aiming = false;
+    this.lastFire = -10; this.sendT = 0; this.time = 0;
+    this.graceEnd = init.grace;
+    this.matchTime = 0;
+    this.snaps = [];
+    this.lastSnapRecv = 0; this.lastSnapTm = 0;
+    this.zone = null; this.left = init.players.length;
+    this.remotes = new Map();
+    this.loot = new Map();
+    this.projectiles = [];
+    this.particles = [];
+    this.recoil = 0; this.bob = 0; this.hurtFlash = 0; this.stormFlash = 0;
+    this.dead = false; this.ended = false; this.spectate = null;
+    this.paused = false;
+    this.sens = Number(localStorage.getItem('cr_sens') || 0.0022);
+    this.stepT = 0;
+
+    for (const p of init.players) if (p.id !== this.myId) this.addRemote(p);
+    for (const l of init.loot) this.addLoot(l);
+
+    // shared geometries for water blobs
+    this.dropGeo = new THREE.SphereGeometry(1, 8, 6);
+    this.dropMat = toon(0x5fd0ff, { transparent: true, opacity: 0.9 });
+    this.balloonMat = toon(0xff3d6e);
+    this.splashMat = new THREE.MeshBasicMaterial({ color: 0xb8ecff, transparent: true, opacity: 0.9 });
+
+    // viewmodel
+    this.vm = new THREE.Group();
+    camera.add(this.vm);
+    this.vmGunType = null;
+    this.paw = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), toon(BREEDS[this.myBreed].colors.belly));
+    this.treatHeld = null;
+    this.buildViewmodel();
+
+    camera.rotation.order = 'YXZ';
+    camera.fov = 75; camera.updateProjectionMatrix();
+
+    this.touchMode = getControlMode() === 'mobile';
+    this.setupHud();
+    this.bindInput();
+    if (this.touchMode) this.touch = new TouchControls(this, $('#game'));
+    this.centerMsg(`Get ready! Water guns unlock in ${Math.ceil(this.graceEnd)}s`, 3000);
+    this.lastFrame = performance.now();
+    this.raf = requestAnimationFrame(() => this.frame());
+  }
+
+  // ---------- setup ----------
+  addRemote(info) {
+    const cat = makeCat(info.breed);
+    this.dyn.add(cat);
+    const tag = this.makeTag(info.name, info.isBot);
+    tag.position.y = 1.95 * BREEDS[info.breed].scale;
+    cat.add(tag);
+    this.remotes.set(info.id, { info, cat, tag, gunType: null, gun: null, hp: 100, maxHp: 100, alive: true, deadT: 0, x: 0, y: -100, z: 0, yaw: 0, pitch: 0, flags: 0, lastStep: 0 });
+  }
+
+  makeTag(name, isBot) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 64;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: true, transparent: true }));
+    spr.scale.set(1.6, 0.4, 1);
+    spr.userData = { c, tex, name, isBot, hp: -1 };
+    this.drawTag(spr, 1, 1);
+    return spr;
+  }
+
+  drawTag(spr, hp, maxHp) {
+    const u = spr.userData;
+    const g = u.c.getContext('2d');
+    g.clearRect(0, 0, 256, 64);
+    g.font = 'bold 24px system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.lineWidth = 5; g.strokeStyle = 'rgba(20,15,40,0.85)';
+    g.strokeText(u.name, 128, 26);
+    g.fillStyle = u.isBot ? '#ffe9a8' : '#ffffff';
+    g.fillText(u.name, 128, 26);
+    g.fillStyle = 'rgba(20,15,40,0.8)'; g.fillRect(48, 38, 160, 14);
+    const f = Math.max(0, hp / maxHp);
+    g.fillStyle = f > 0.5 ? '#ffcf3a' : f > 0.25 ? '#ff9a3a' : '#ff4d6d';
+    g.fillRect(51, 41, 154 * f, 8);
+    u.tex.needsUpdate = true;
+  }
+
+  buildViewmodel() {
+    const w = this.me.slots[this.me.slot];
+    const type = w ? w.type : null;
+    if (type === this.vmGunType && this.vmGun) return;
+    if (this.vmGun) this.vm.remove(this.vmGun);
+    this.vmGun = null;
+    this.vmGunType = type;
+    if (type) {
+      this.vmGun = makeGun(type);
+      this.vmGun.scale.setScalar(0.55);
+      this.vm.add(this.vmGun);
+    }
+    this.vm.add(this.paw);
+    this.paw.position.set(0, -0.08, 0.06);
+    this.paw.scale.setScalar(0.7);
+  }
+
+  setupHud() {
+    this.hud = {
+      root: $('#hud'), alive: $('#alive'), kills: $('#mykills'), zone: $('#zoneinfo'), poi: $('#poi'),
+      hpfill: $('#hpfill'), hptext: $('#hptext'), reserve: $('#reserve'), slots: $('#slots'), treats: $('#treats'),
+      prompt: $('#prompt'), progress: $('#progress'), center: $('#center-msg'), killfeed: $('#killfeed'),
+      hit: $('#hitmarker'), dmgdir: $('#dmgdir'), floaters: $('#floaters'), scope: $('#scope'), cross: $('#crosshair'),
+      watertint: $('#watertint'), stormtint: $('#stormtint'), minimap: $('#minimap'), bigmap: $('#bigmap'),
+      pause: $('#pause'), death: $('#deathscreen'), end: $('#endscreen'), click: $('#clicktoplay'),
+    };
+    clear(this.hud.killfeed); clear(this.hud.floaters);
+    for (const k of ['death', 'end', 'pause', 'bigmap']) show(this.hud[k], false);
+    show(this.hud.click, true);
+    show(this.hud.root, true);
+    this.mm = this.hud.minimap.getContext('2d');
+    if (getControlMode() === 'mobile') {
+      clear(this.hud.click).append(el('div', { class: 'panel' },
+        el('h1', { text: 'Tap to play!' }),
+        el('p', { class: 'muted', text: 'Left thumb: drag to move (push far up to sprint). Right thumb: drag to look around.' }),
+        el('p', { class: 'muted', text: '💦 shoot (hold) · 🎯 zoom · ⤒ jump · R refill at rivers · 🐟🥫🍪 eat treats · tap a gun slot to switch' }),
+        el('p', { class: 'muted small', text: 'Tip: turn your phone sideways for the best view.' })));
+      this.hud.click.onclick = () => this.lock();
+      return this.afterHudSetup();
+    }
+    clear(this.hud.click).append(el('div', { class: 'panel' },
+      el('h1', { text: 'Click to play!' }),
+      el('p', { class: 'muted', text: 'WASD move · Shift sprint · Space jump · Mouse aim/shoot · Right-click zoom' }),
+      el('p', { class: 'muted', text: 'R reload (fill at rivers!) · E pick up · 1/2 guns · 3/4/5 treats · G drop · M map · Esc pause' })));
+    this.hud.click.onclick = () => this.lock();
+    this.afterHudSetup();
+  }
+
+  afterHudSetup() {
+    this.hud.bigmap.onclick = () => show(this.hud.bigmap, false);
+    this.renderHudSlots();
+  }
+
+  bindInput() {
+    const canvas = this.renderer.domElement;
+    this.handlers = {
+      keydown: (e) => this.onKey(e, true),
+      keyup: (e) => this.onKey(e, false),
+      mousemove: (e) => {
+        if (document.pointerLockElement !== canvas) return;
+        const z = this.zoomFactor();
+        this.yaw -= e.movementX * this.sens * z;
+        this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - e.movementY * this.sens * z));
+      },
+      mousedown: (e) => {
+        if (document.pointerLockElement !== canvas) return;
+        if (e.button === 0) {
+          this.mouseDown = true; this.mouseClicked = true;
+          if (this.dead) this.cycleSpectate(); else this.tryFire();
+        }
+        if (e.button === 2) this.aiming = true;
+      },
+      mouseup: (e) => { if (e.button === 0) this.mouseDown = false; if (e.button === 2) this.aiming = false; },
+      wheel: (e) => { if (document.pointerLockElement === canvas && !this.dead) this.switchSlot(this.me.slot === 0 ? 1 : 0); e.preventDefault?.(); },
+      contextmenu: (e) => e.preventDefault(),
+      lockchange: () => {
+        const locked = document.pointerLockElement === canvas;
+        if (!locked) { this.mouseDown = false; this.aiming = false; this.keys = {}; }
+        this.paused = !locked;
+        if (locked) { show(this.hud.click, false); show(this.hud.pause, false); }
+        else if (!this.ended && this.hud.death.classList.contains('hidden')) this.showPause();
+      },
+      blur: () => { this.keys = {}; this.mouseDown = false; },
+    };
+    document.addEventListener('keydown', this.handlers.keydown);
+    document.addEventListener('keyup', this.handlers.keyup);
+    document.addEventListener('mousemove', this.handlers.mousemove);
+    document.addEventListener('mousedown', this.handlers.mousedown);
+    document.addEventListener('mouseup', this.handlers.mouseup);
+    document.addEventListener('wheel', this.handlers.wheel, { passive: true });
+    document.addEventListener('contextmenu', this.handlers.contextmenu);
+    document.addEventListener('pointerlockchange', this.handlers.lockchange);
+    window.addEventListener('blur', this.handlers.blur);
+  }
+
+  showPause() {
+    const p = this.hud.pause;
+    clear(p);
+    const sens = el('input', { type: 'range', min: '0.0006', max: '0.006', step: '0.0001', value: String(this.sens) });
+    sens.oninput = () => { this.sens = Number(sens.value); localStorage.setItem('cr_sens', sens.value); };
+    let tsens = null;
+    if (this.touch) {
+      tsens = el('input', { type: 'range', min: '0.002', max: '0.014', step: '0.0005', value: String(this.touch.sens) });
+      tsens.oninput = () => { this.touch.sens = Number(tsens.value); localStorage.setItem('cr_tsens', tsens.value); };
+    }
+    p.append(el('div', { class: 'panel' },
+      el('h1', { text: 'Paused' }),
+      el('p', { class: 'muted', text: 'The match keeps going while you are paused!' }),
+      this.touch ? el('label', { class: 'field' }, 'Touch look sensitivity', tsens) : el('label', { class: 'field' }, 'Mouse sensitivity', sens),
+      el('div', { class: 'row' },
+        el('button', { class: 'btn', text: 'Resume', onclick: () => this.lock() }),
+        el('button', { class: 'btn ghost', text: 'Leave match', onclick: () => this.leave() }))));
+    show(p, true);
+  }
+
+  lock() {
+    if (this.touchMode) {
+      show(this.hud.click, false); show(this.hud.pause, false);
+      this.paused = false;
+      goFullscreenLandscape();
+      return;
+    }
+    this.renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
+  }
+
+  toggleBigMap() {
+    const open = this.hud.bigmap.classList.contains('hidden');
+    if (open) this.drawBigMap();
+    show(this.hud.bigmap, open);
+  }
+
+  onKey(e, down) {
+    if (e.target && (e.target.tagName === 'INPUT')) return;
+    this.keys[e.code] = down;
+    if (!down) { if (e.code === 'KeyM') show(this.hud.bigmap, false); return; }
+    if (e.repeat) return;
+    if (this.dead) { if (e.code === 'Space') this.cycleSpectate(); return; }
+    switch (e.code) {
+      case 'KeyR': this.send({ t: 'reload' }); break;
+      case 'KeyE': if (this.nearWeapon) this.send({ t: 'pick', id: this.nearWeapon.id }); break;
+      case 'KeyG': this.send({ t: 'drop' }); break;
+      case 'Digit1': this.switchSlot(0); break;
+      case 'Digit2': this.switchSlot(1); break;
+      case 'Digit3': this.useTreat('fish'); break;
+      case 'Digit4': this.useTreat('tuna'); break;
+      case 'Digit5': this.useTreat('catnip'); break;
+      case 'KeyM': this.drawBigMap(); show(this.hud.bigmap, true); break;
+      default: break;
+    }
+    if (['Space', 'Tab'].includes(e.code)) e.preventDefault();
+  }
+
+  switchSlot(i) {
+    if (i === this.me.slot) return;
+    this.me.slot = i;
+    this.me.reloading = null; this.me.using = null;
+    this.send({ t: 'slot', i });
+    this.buildViewmodel(); this.renderHudSlots();
+  }
+
+  useTreat(item) {
+    if (!this.me.treats[item]) { this.centerMsg(`No ${ITEMS[item].name}s!`, 1200); return; }
+    this.send({ t: 'use', item });
+  }
+
+  zoomFactor() {
+    const w = this.me.slots[this.me.slot];
+    if (!this.aiming) return 1;
+    return w && WEAPONS[w.type].scope ? 0.3 : 0.75;
+  }
+
+  // ---------- network ----------
+  onMessage(m) {
+    switch (m.t) {
+      case 's': this.onSnap(m); break;
+      case 'me': this.onMe(m); break;
+      case 'shot': this.onShot(m); break;
+      case 'boom': this.splashFx(new THREE.Vector3(...m.p), 40, 1.6, m.r); sfx.boom(); break;
+      case 'hit': this.onHit(m); break;
+      case 'hurt': this.onHurt(m); break;
+      case 'kill': this.onKill(m); break;
+      case 'dead': this.onDead(m); break;
+      case 'end': this.onEnd(m); break;
+      case 'loot': for (const id of m.del) this.removeLoot(id); for (const l of m.add) this.addLoot(l); break;
+      case 'corr': this.pos.x = m.x; this.pos.y = m.y; this.pos.z = m.z; this.vy = 0; break;
+      case 'pickup': sfx.pickup(); this.centerMsg(`+ ${ITEMS[m.type].name}`, 1000); break;
+      case 'toast': this.centerMsg(m.msg, 2000); break;
+      case 'rename': { const r = this.remotes.get(m.id); if (r) { r.info.name = m.name; r.tag.userData.name = m.name; this.drawTag(r.tag, r.hp, r.maxHp); } break; }
+      default: break;
+    }
+  }
+
+  onSnap(m) {
+    const now = performance.now();
+    this.lastSnapRecv = now; this.lastSnapTm = m.tm; this.matchTime = m.tm;
+    const map = new Map();
+    for (const a of m.pl) map.set(a[0], a);
+    this.snaps.push({ tm: m.tm, map });
+    if (this.snaps.length > 30) this.snaps.shift();
+    const z = m.z;
+    this.zone = { cx: z[0], cz: z[1], r: z[2], tcx: z[3], tcz: z[4], tr: z[5], left: z[6], stage: z[7], phase: z[8] };
+    this.left = m.left;
+    for (const a of m.pl) {
+      const r = this.remotes.get(a[0]);
+      if (!r) continue;
+      if (r.hp !== a[6] || r.maxHp !== a[7]) { r.hp = a[6]; r.maxHp = a[7]; this.drawTag(r.tag, r.hp, r.maxHp); }
+      const alive = !!(a[8] & 1);
+      if (r.alive && !alive) r.deadT = 0.001;
+      r.alive = alive; r.flags = a[8];
+      const wt = a[9] >= 0 ? WEAPON_IDS[a[9]] : null;
+      if (wt !== r.gunType) {
+        if (r.gun) r.cat.userData.gunSocket.remove(r.gun);
+        r.gun = wt ? makeGun(wt) : null;
+        if (r.gun) r.cat.userData.gunSocket.add(r.gun);
+        r.gunType = wt;
+      }
+    }
+  }
+
+  onMe(m) {
+    const prevType = this.me.slots[this.me.slot]?.type;
+    const wasUsing = this.me.using, wasReloading = this.me.reloading;
+    Object.assign(this.me, m);
+    if (this.me.slots[this.me.slot]?.type !== prevType) this.buildViewmodel();
+    if (m.reloading && !wasReloading) sfx.reload();
+    if (m.using && !wasUsing) sfx.eat();
+    this.renderHudSlots();
+  }
+
+  onShot(m) {
+    const def = WEAPONS[m.w];
+    const origin = new THREE.Vector3(...m.p);
+    for (const d of m.d) this.spawnProjectile(origin, new THREE.Vector3(...d).multiplyScalar(def.speed), m.w, m.o);
+    const dist = Math.hypot(origin.x - this.pos.x, origin.z - this.pos.z);
+    if (dist < 80) sfx.squirt(m.w, Math.max(0.05, 1 - dist / 80) * 0.7);
+  }
+
+  onHit(m) {
+    sfx.hit(m.h);
+    const h = this.hud.hit;
+    h.className = m.k ? 'show kill' : m.h ? 'show head' : 'show';
+    clearTimeout(this.hitT);
+    this.hitT = setTimeout(() => { h.className = ''; }, 160);
+    if (m.p) this.floater(new THREE.Vector3(m.p[0], m.p[1] + 0.4, m.p[2]), `${m.d}${m.h ? '!' : ''}`, m.h ? 'head' : '');
+  }
+
+  onHurt(m) {
+    if (m.zone) { this.stormFlash = 0.6; return; }
+    this.hurtFlash = 0.7;
+    sfx.hurt();
+    const ang = Math.atan2(-(m.x - this.pos.x), -(m.z - this.pos.z)) - this.yaw;
+    const d = this.hud.dmgdir;
+    d.style.transform = `translate(-50%, -50%) rotate(${-ang}rad)`;
+    d.classList.remove('show'); void d.offsetWidth; d.classList.add('show');
+  }
+
+  nameOf(id) {
+    if (id === this.myId) return 'You';
+    return this.playersInfo.get(id)?.name ?? (this.remotes.get(id)?.info.name || '???');
+  }
+
+  onKill(m) {
+    this.left = m.left;
+    const killer = m.k ? this.nameOf(m.k) : null;
+    const victim = this.nameOf(m.v);
+    const how = m.w === 'zone' ? 'the Bath Storm 🛁' : WEAPONS[m.w]?.name ?? 'water';
+    const row = el('div', { class: `feed ${m.k === this.myId ? 'mine' : ''} ${m.v === this.myId ? 'me-dead' : ''}` },
+      killer ? el('b', { text: killer }) : null, killer ? ' 💦 soaked ' : '', el('b', { text: victim }),
+      el('span', { class: 'how', text: killer ? ` · ${how}` : ` got caught in ${how}` }));
+    this.hud.killfeed.prepend(row);
+    while (this.hud.killfeed.children.length > 6) this.hud.killfeed.lastChild.remove();
+    setTimeout(() => row.remove(), 8000);
+    if (m.k === this.myId && m.v !== this.myId) {
+      sfx.kill();
+      setTimeout(() => sfx.meow(1 + Math.random() * 0.3), 150);
+      this.centerMsg(`You soaked ${victim}! 💦`, 1800);
+    }
+    if (this.spectate === m.v) setTimeout(() => this.cycleSpectate(), 1500);
+  }
+
+  onDead(m) {
+    this.dead = true;
+    this.me.alive = false;
+    this.mouseDown = false;
+    if (this.vmGun) this.vm.visible = false;
+    sfx.meow(0.7);
+    show(this.hud.click, false); show(this.hud.pause, false);
+    const d = this.hud.death;
+    clear(d);
+    d.append(
+      el('div', { class: 'panel' },
+        el('h1', { text: 'You got SOAKED! 💦' }),
+        el('p', { class: 'big', text: `#${m.place} of ${this.playersInfo.size}` }),
+        el('p', { text: m.killer ? `Soaked by ${this.nameOf(m.killer)}` : 'The Bath Storm got you.' }),
+        el('p', { class: 'muted', text: this.touchMode ? 'Tap 👁 to switch who you watch.' : 'Click or press Space to switch who you watch.' }),
+        el('div', { class: 'row' },
+          el('button', { class: 'btn', text: 'Spectate', onclick: () => { show(d, false); this.lock(); } }),
+          el('button', { class: 'btn ghost', text: 'Leave match', onclick: () => this.leave() }))));
+    show(d, true);
+    document.exitPointerLock?.();
+    this.spectate = m.killer && m.killer !== this.myId ? m.killer : null;
+    if (!this.spectate || !this.remotes.get(this.spectate)?.alive) this.cycleSpectate();
+  }
+
+  cycleSpectate() {
+    const alive = [...this.remotes.values()].filter((r) => r.alive).map((r) => r.info.id);
+    if (!alive.length) return;
+    const i = alive.indexOf(this.spectate);
+    this.spectate = alive[(i + 1) % alive.length];
+  }
+
+  onEnd(m) {
+    this.ended = true;
+    document.exitPointerLock?.();
+    show(this.hud.death, false); show(this.hud.pause, false); show(this.hud.click, false);
+    const won = m.winner === this.myId;
+    if (won) sfx.win();
+    const e = this.hud.end;
+    clear(e);
+    const rows = m.standings.map((s) => el('tr', { class: s.id === this.myId ? 'me' : '' },
+      el('td', { text: `#${s.place}` }), el('td', { text: s.id === this.myId ? `${s.name} (you)` : s.name }),
+      el('td', { text: BREEDS[s.breed]?.name ?? '' }), el('td', { text: String(s.kills) })));
+    e.append(el('div', { class: 'panel wide' },
+      el('h1', { class: won ? 'gold' : '', text: won ? '🏆 TOP CAT! 🏆' : `${this.nameOf(m.winner)} is the Top Cat!` }),
+      el('p', { class: 'muted', text: won ? 'You are the last dry cat in the forest!' : 'Better luck next time, kitty.' }),
+      el('table', { class: 'standings' }, el('tr', {}, el('th', { text: 'Place' }), el('th', { text: 'Cat' }), el('th', { text: 'Breed' }), el('th', { text: 'Soaks' })), rows),
+      el('p', { class: 'muted', text: 'Returning to the lobby in a few seconds…' }),
+      el('button', { class: 'btn', text: 'Back now', onclick: () => this.leave() })));
+    show(e, true);
+  }
+
+  leave() {
+    if (!this.ended) this.send({ t: 'match.leave' });
+    this.dispose();
+    this.onExit();
+  }
+
+  // ---------- loot ----------
+  addLoot(l) {
+    const mesh = makeLootMesh(l);
+    mesh.position.set(l.x, l.y + 0.55, l.z);
+    this.dyn.add(mesh);
+    this.loot.set(l.id, { ...l, mesh, phase: Math.random() * 6 });
+  }
+
+  removeLoot(id) {
+    const l = this.loot.get(id);
+    if (!l) return;
+    this.dyn.remove(l.mesh);
+    this.loot.delete(id);
+  }
+
+  // ---------- projectiles & particles ----------
+  spawnProjectile(origin, vel, type, owner) {
+    const def = WEAPONS[type];
+    const mesh = new THREE.Mesh(this.dropGeo, type === 'balloon' ? this.balloonMat : this.dropMat);
+    mesh.scale.setScalar(def.size);
+    mesh.position.copy(origin);
+    this.dyn.add(mesh);
+    this.projectiles.push({ mesh, vel: vel.clone(), grav: def.grav, life: def.life, type, owner, size: def.size });
+  }
+
+  splashFx(p, n = 8, power = 1, radius = 0) {
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Mesh(this.dropGeo, this.splashMat);
+      const s = (0.04 + Math.random() * 0.07) * (radius ? 2.2 : 1);
+      m.scale.setScalar(s);
+      m.position.copy(p);
+      this.dyn.add(m);
+      const a = Math.random() * Math.PI * 2, up = 2 + Math.random() * 4;
+      const sp = (1 + Math.random() * 3) * power * (radius ? radius / 2 : 1);
+      this.particles.push({ mesh: m, vel: new THREE.Vector3(Math.cos(a) * sp, up * power, Math.sin(a) * sp), life: 0.5 + Math.random() * 0.3 });
+    }
+  }
+
+  updateProjectiles(dt) {
+    const keep = [];
+    for (const pr of this.projectiles) {
+      const steps = Math.max(1, Math.ceil(pr.vel.length() * dt / 0.5));
+      const sdt = dt / steps;
+      let hit = false;
+      for (let s = 0; s < steps && !hit; s++) {
+        pr.vel.y -= pr.grav * sdt;
+        pr.mesh.position.addScaledVector(pr.vel, sdt);
+        const p = pr.mesh.position;
+        if (W.pointBlocked(p.x, p.y, p.z) || (p.y < W.WATER_LEVEL && W.inWater(p.x, p.z))) hit = true;
+        else {
+          for (const r of this.remotes.values()) {
+            if (!r.alive || r.info.id === pr.owner) continue;
+            const sc = BREEDS[r.info.breed].scale;
+            if ((p.x - r.x) ** 2 + (p.z - r.z) ** 2 < (0.5 * sc + pr.size) ** 2 && p.y > r.y && p.y < r.y + 1.5 * sc) { hit = true; break; }
+          }
+          if (!hit && pr.owner !== this.myId && !this.dead) {
+            if ((p.x - this.pos.x) ** 2 + (p.z - this.pos.z) ** 2 < 0.36 && p.y > this.pos.y && p.y < this.pos.y + 1.5 * this.scale) hit = true;
+          }
+        }
+      }
+      pr.life -= dt;
+      if (hit && pr.type !== 'balloon') {
+        this.splashFx(pr.mesh.position, pr.type === 'sniper' ? 14 : 6, 1);
+        const d = pr.mesh.position.distanceTo(this.camera.position);
+        if (d < 25 && Math.random() < 0.5) sfx.splash(Math.max(0.05, 0.4 - d / 60));
+      }
+      if (hit || pr.life <= 0) { this.dyn.remove(pr.mesh); continue; }
+      // stretch droplet along its motion
+      if (pr.type !== 'balloon') {
+        pr.mesh.lookAt(pr.mesh.position.x + pr.vel.x, pr.mesh.position.y + pr.vel.y, pr.mesh.position.z + pr.vel.z);
+        pr.mesh.scale.set(pr.size, pr.size, pr.size * 2.4);
+      } else pr.mesh.rotation.x += dt * 6;
+      keep.push(pr);
+    }
+    this.projectiles = keep;
+    const pk = [];
+    for (const p of this.particles) {
+      p.life -= dt;
+      p.vel.y -= 18 * dt;
+      p.mesh.position.addScaledVector(p.vel, dt);
+      p.mesh.scale.multiplyScalar(0.97);
+      if (p.life <= 0) { this.dyn.remove(p.mesh); continue; }
+      pk.push(p);
+    }
+    this.particles = pk;
+  }
+
+  // ---------- shooting ----------
+  tryFire() {
+    const w = this.me.slots[this.me.slot];
+    if (!w || this.dead || this.me.reloading) return;
+    const def = WEAPONS[w.type];
+    if (!def.auto && !this.mouseClicked) return;
+    this.mouseClicked = false;
+    if (this.matchTime < this.graceEnd) { this.centerMsg('Wait for the countdown!', 800); return; }
+    const nowS = performance.now() / 1000;
+    if (nowS - this.lastFire < def.interval) return;
+    if (w.tank <= 0) {
+      if (nowS - (this.lastEmpty || 0) > 0.6) {
+        this.lastEmpty = nowS;
+        this.send({ t: 'reload' });
+        sfx.click();
+      }
+      return;
+    }
+    this.lastFire = nowS;
+    w.tank--;
+    this.me.using = null;
+    this.send({ t: 'fire', yaw: this.yaw, pitch: this.pitch });
+    // local visual projectiles
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    const muzzle = new THREE.Vector3();
+    if (this.vmGun && this.vm.visible) { this.vmGun.getWorldPosition(muzzle); muzzle.addScaledVector(fwd, 0.4); }
+    else muzzle.copy(this.camera.position).addScaledVector(fwd, 0.5);
+    const aimPt = this.camera.position.clone().addScaledVector(fwd, 35);
+    for (let i = 0; i < def.pellets; i++) {
+      const d = aimPt.clone().sub(muzzle).normalize();
+      d.x += (Math.random() - 0.5) * 2 * def.spread; d.y += (Math.random() - 0.5) * 2 * def.spread; d.z += (Math.random() - 0.5) * 2 * def.spread;
+      d.normalize().multiplyScalar(def.speed);
+      this.spawnProjectile(muzzle, d, w.type, this.myId);
+    }
+    this.recoil = Math.min(1, this.recoil + (w.type === 'sniper' || w.type === 'shotgun' || w.type === 'balloon' ? 0.9 : 0.35));
+    sfx.squirt(w.type, 0.8);
+    this.renderHudSlots();
+  }
+
+  // ---------- main loop ----------
+  frame() {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(() => this.frame());
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+    this.time += dt;
+    // smooth match clock between snapshots
+    if (this.lastSnapRecv) this.matchTime = this.lastSnapTm + (now - this.lastSnapRecv) / 1000;
+    this.update(dt, now);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  update(dt, now) {
+    if (!this.dead) this.updateMovement(dt);
+    if (this.mouseDown && !this.dead && !this.paused) this.tryFire();
+    this.sendT += dt;
+    if (this.sendT >= SEND_RATE && !this.dead) {
+      this.sendT = 0;
+      this.send({ t: 'in', x: +this.pos.x.toFixed(3), y: +this.pos.y.toFixed(3), z: +this.pos.z.toFixed(3), yaw: +this.yaw.toFixed(4), pitch: +this.pitch.toFixed(4), sp: !!this.sprinting, mv: !!this.movingNow });
+    }
+    this.updateRemotes(dt, now);
+    this.updateProjectiles(dt);
+    this.updateLoot(dt);
+    this.updateCamera(dt);
+    this.updateZoneVisual();
+    this.ctx.env.update(dt, this.camera.position, this.time);
+    this.updateHud(dt);
+    this.touch?.update();
+  }
+
+  updateMovement(dt) {
+    const k = this.keys;
+    const b = BREEDS[this.myBreed];
+    let fwd = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
+    let str = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+    let analog = 1;
+    const t = this.touch;
+    if (t && t.axis.mag > 0.12) { fwd = -t.axis.y; str = t.axis.x; analog = Math.min(1, t.axis.mag * 1.15); }
+    const water = W.inWater(this.pos.x, this.pos.z);
+    this.inWater = water;
+    this.sprinting = (!!(k.ShiftLeft || k.ShiftRight) || !!t?.sprint) && fwd > 0 && !this.me.using && !this.aiming;
+    let speed = PLAYER.baseSpeed * b.speed;
+    if (this.sprinting) speed *= PLAYER.sprintMul;
+    if (water) speed *= PLAYER.waterSpeedMul;
+    if (this.me.boost > 0) speed *= ITEMS.catnip.boostMul;
+    if (this.me.using) speed *= 0.5;
+    if (this.aiming) speed *= 0.7;
+    speed *= analog;
+    const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
+    let mx = -sy * fwd + cy * str, mz = -cy * fwd - sy * str;
+    const l = Math.hypot(mx, mz);
+    this.movingNow = l > 0;
+    if (l > 0) { mx /= l; mz /= l; }
+    this.pos.x += mx * speed * dt;
+    this.pos.z += mz * speed * dt;
+    if ((k.Space) && this.onGround && !this.paused) { this.vy = water ? PLAYER.jumpVel * 0.7 : PLAYER.jumpVel; this.onGround = false; }
+    this.vy -= PLAYER.gravity * dt;
+    this.pos.y += this.vy * dt;
+    W.resolveCollision(this.pos, PLAYER.radius * this.scale * 0.8);
+    const g = W.groundY(this.pos.x, this.pos.z);
+    if (this.pos.y <= g) { this.pos.y = g; this.vy = 0; this.onGround = true; }
+    else if (this.onGround && this.vy <= 0 && this.pos.y - g < 0.6) { this.pos.y = g; this.vy = 0; } // walk down slopes
+    else this.onGround = false;
+    if (this.movingNow && this.onGround) {
+      this.bob += dt * speed * 1.4;
+      this.stepT += dt * speed;
+      if (this.stepT > 2.6) { this.stepT = 0; sfx.step(water); }
+    }
+  }
+
+  renderStateAt(renderTm, id) {
+    const s = this.snaps;
+    if (!s.length) return null;
+    let a = null, b = null;
+    for (let i = s.length - 1; i >= 0; i--) {
+      if (s[i].tm <= renderTm) { a = s[i]; b = s[i + 1] || null; break; }
+    }
+    if (!a) a = s[0];
+    const pa = a.map.get(id);
+    if (!pa) return null;
+    if (!b) return { x: pa[1], y: pa[2], z: pa[3], yaw: pa[4], pitch: pa[5] };
+    const pb = b.map.get(id);
+    if (!pb) return { x: pa[1], y: pa[2], z: pa[3], yaw: pa[4], pitch: pa[5] };
+    const t = Math.max(0, Math.min(1, (renderTm - a.tm) / (b.tm - a.tm)));
+    return { x: pa[1] + (pb[1] - pa[1]) * t, y: pa[2] + (pb[2] - pa[2]) * t, z: pa[3] + (pb[3] - pa[3]) * t, yaw: lerpAngle(pa[4], pb[4], t), pitch: pa[5] + (pb[5] - pa[5]) * t };
+  }
+
+  updateRemotes(dt, now) {
+    const renderTm = this.lastSnapTm + (now - this.lastSnapRecv) / 1000 - INTERP_DELAY;
+    for (const r of this.remotes.values()) {
+      const st = this.renderStateAt(renderTm, r.info.id);
+      if (!st) { r.cat.visible = false; continue; }
+      const moved = Math.hypot(st.x - r.x, st.z - r.z);
+      r.x = st.x; r.y = st.y; r.z = st.z; r.yaw = st.yaw; r.pitch = st.pitch;
+      r.cat.position.set(st.x, st.y, st.z);
+      r.cat.rotation.y = st.yaw;
+      if (r.alive) {
+        r.cat.visible = true;
+        r.cat.userData.rig.rotation.z = 0;
+        animateCat(r.cat, dt, moved > 0.005 || !!(r.flags & 2), 1, { pitch: st.pitch, using: !!(r.flags & 4) });
+        r.tag.visible = Math.hypot(st.x - this.camera.position.x, st.z - this.camera.position.z) < 45;
+      } else if (r.deadT > 0) {
+        r.deadT += dt;
+        r.tag.visible = false;
+        r.cat.userData.rig.rotation.z = Math.min(Math.PI / 2, r.deadT * 4);
+        if (r.deadT > 3) { r.cat.visible = false; r.deadT = 0; }
+      } else r.cat.visible = false;
+    }
+  }
+
+  updateLoot(dt) {
+    this.nearWeapon = null;
+    let bd = 3.0;
+    for (const l of this.loot.values()) {
+      l.phase += dt;
+      const dx = l.x - this.pos.x, dz = l.z - this.pos.z;
+      if (Math.abs(dx) > 70 || Math.abs(dz) > 70) { l.mesh.visible = false; continue; }
+      l.mesh.visible = true;
+      l.mesh.rotation.y += dt * 1.2;
+      l.mesh.position.y = l.y + 0.55 + Math.sin(l.phase * 2.5) * 0.12;
+      if (l.kind === 'weapon' && !this.dead) {
+        const d = Math.hypot(dx, dz);
+        if (d < bd) { bd = d; this.nearWeapon = l; }
+      }
+    }
+  }
+
+  updateCamera(dt) {
+    const cam = this.camera;
+    if (this.dead && this.spectate) {
+      const r = this.remotes.get(this.spectate);
+      if (r) {
+        const back = 3.6, upY = 1.9;
+        const tx = r.x + Math.sin(r.yaw) * back, tz = r.z + Math.cos(r.yaw) * back;
+        const ty = Math.max(W.groundY(tx, tz) + 1, r.y + upY);
+        cam.position.lerp(new THREE.Vector3(tx, ty, tz), Math.min(1, dt * 6));
+        cam.lookAt(r.x, r.y + 1.2, r.z);
+      }
+      this.vm.visible = false;
+      return;
+    }
+    if (this.dead) { cam.position.y += dt * 0.5; return; }
+    cam.position.set(this.pos.x, this.pos.y + PLAYER.eyeHeight * this.scale + (this.inWater ? Math.sin(this.time * 2) * 0.05 : 0), this.pos.z);
+    this.recoil = Math.max(0, this.recoil - dt * 5);
+    cam.rotation.set(this.pitch + this.recoil * 0.04, this.yaw, 0, 'YXZ');
+    // FOV for aiming / scope
+    const w = this.me.slots[this.me.slot];
+    const scope = this.aiming && w && WEAPONS[w.type].scope;
+    const targetFov = scope ? 20 : this.aiming ? 58 : this.sprinting ? 82 : 75;
+    if (Math.abs(cam.fov - targetFov) > 0.1) { cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 12); cam.updateProjectionMatrix(); }
+    show(this.hud.scope, !!scope);
+    this.hud.cross.classList.toggle('hidden', !!scope);
+    this.vm.visible = !scope;
+    // viewmodel pose
+    const bobX = Math.sin(this.bob) * 0.02, bobY = Math.abs(Math.cos(this.bob)) * 0.02;
+    const base = this.aiming ? new THREE.Vector3(0, -0.16, -0.42) : new THREE.Vector3(0.24, -0.24, -0.55);
+    this.vm.position.lerp(new THREE.Vector3(base.x + bobX, base.y - bobY, base.z + this.recoil * 0.12), Math.min(1, dt * 14));
+    let rotX = this.recoil * 0.25;
+    if (this.me.reloading) rotX -= Math.sin(Math.min(1, this.me.reloading.p + 0.1) * Math.PI) * 0.9;
+    if (this.me.using) rotX -= 0.9;
+    this.vm.rotation.x += (rotX - this.vm.rotation.x) * Math.min(1, dt * 10);
+    if (this.vmGun) {
+      const ww = this.me.slots[this.me.slot];
+      if (ww) this.vmGun.userData.tank.scale.y = Math.max(0.02, ww.tank / WEAPONS[ww.type].tank);
+    }
+  }
+
+  updateZoneVisual() {
+    const z = this.zone;
+    const wall = this.ctx.env.zoneWall;
+    if (!z) { wall.visible = false; return; }
+    wall.visible = true;
+    wall.position.set(z.cx, 30, z.cz);
+    wall.scale.set(Math.max(0.1, z.r), 1, Math.max(0.1, z.r));
+  }
+
+  // ---------- HUD ----------
+  centerMsg(text, ms = 1500) {
+    const c = this.hud.center;
+    c.textContent = text;
+    c.classList.add('show');
+    clearTimeout(this.centerT);
+    this.centerT = setTimeout(() => c.classList.remove('show'), ms);
+  }
+
+  floater(pos, text, cls) {
+    const d = el('div', { class: `floater ${cls}`, text });
+    this.hud.floaters.append(d);
+    this.floaters = this.floaters || [];
+    this.floaters.push({ d, pos: pos.clone(), t: 0 });
+  }
+
+  renderHudSlots() {
+    const s = this.hud.slots;
+    clear(s);
+    this.me.slots.forEach((w, i) => {
+      const def = w && WEAPONS[w.type];
+      s.append(el('div', { class: `slot ${i === this.me.slot ? 'active' : ''} ${def ? def.rarity : 'empty'}`, onpointerdown: (e) => { e.stopPropagation(); this.switchSlot(i); } },
+        el('span', { class: 'key', text: String(i + 1) }),
+        el('div', { class: 'name', text: def ? def.name : 'Empty paw' }),
+        def ? el('div', { class: 'ammo' }, el('b', { text: String(w.tank) }), ` / ${def.tank} 💧`) : null));
+    });
+    const t = this.hud.treats;
+    clear(t);
+    for (const id of TREAT_IDS) {
+      t.append(el('div', { class: `treat ${this.me.treats[id] ? '' : 'none'}`, title: ITEMS[id].name },
+        el('span', { class: 'key', text: ITEMS[id].key }), `${TREAT_EMOJI[id]} ×${this.me.treats[id] || 0}`));
+    }
+    this.hud.reserve.textContent = `🧴 Water reserve ${Math.floor(this.me.reserve)} / ${this.me.maxReserve}`;
+  }
+
+  updateHud(dt) {
+    const h = this.hud;
+    const hpF = Math.max(0, this.me.hp / this.me.maxHp);
+    h.hpfill.style.width = `${hpF * 100}%`;
+    h.hpfill.className = hpF > 0.5 ? '' : hpF > 0.25 ? 'mid' : 'low';
+    h.hptext.textContent = `${Math.max(0, Math.ceil(this.me.hp))} / ${this.me.maxHp}`;
+    h.alive.textContent = `🐱 ${this.left} ${this.left === 1 ? 'cat' : 'cats'} left`;
+    h.kills.textContent = `💦 ${this.me.kills || 0} soaks`;
+    if (this.zone) {
+      const z = this.zone;
+      const outside = Math.hypot(this.pos.x - z.cx, this.pos.z - z.cz) > z.r;
+      let txt;
+      if (this.matchTime < this.graceEnd) txt = `Get ready… ${Math.ceil(this.graceEnd - this.matchTime)}`;
+      else if (z.stage === 'wait') txt = `🛁 Bath Storm closes in ${fmtTime(z.left)}`;
+      else if (z.stage === 'shrink') txt = `🛁 Bath Storm closing! ${fmtTime(z.left)}`;
+      else txt = '🛁 Final circle!';
+      h.zone.textContent = txt + (outside && !this.dead ? '  ⚠️ YOU ARE IN THE STORM' : '');
+      h.zone.classList.toggle('warn', outside && !this.dead);
+    }
+    h.poi.textContent = `📍 ${W.poiNameAt(this.pos.x, this.pos.z)}`;
+    // prompts
+    let prompt = '';
+    if (!this.dead) {
+      if (this.nearWeapon) {
+        const def = WEAPONS[this.nearWeapon.type];
+        prompt = `[E] Pick up ${def.name} (${this.nearWeapon.tank}/${def.tank})`;
+      } else if (this.inWater) {
+        const w = this.me.slots[this.me.slot];
+        prompt = w && w.tank < WEAPONS[w.type].tank ? '💧 In the river! Press [R] to fill your water gun' : this.me.reserve < this.me.maxReserve ? '💧 Refilling your water reserve…' : '💧 All full of water!';
+      } else {
+        const w = this.me.slots[this.me.slot];
+        if (w && w.tank === 0) prompt = this.me.reserve > 0 ? 'Out of water! Press [R] to reload' : 'Out of water! Find a river 🏞️ or a water bottle 🧴';
+      }
+    }
+    if (this.touchMode) prompt = prompt.replace('[E] ', '✋ ').replace('Press [R]', 'Tap R 💧').replace('press [R]', 'tap R 💧');
+    h.prompt.textContent = prompt;
+    h.prompt.classList.toggle('hidden', !prompt);
+    // progress bar for reload / eating
+    const prog = this.me.reloading || this.me.using;
+    if (prog && !this.dead) {
+      // advance locally between server updates
+      prog.p = Math.min(1, (prog.p || 0) + dt / (prog.total || 1));
+      show(h.progress, true);
+      h.progress.querySelector('.fill').style.width = `${prog.p * 100}%`;
+      h.progress.querySelector('span').textContent = this.me.reloading ? 'Filling tank…' : `Eating ${ITEMS[this.me.using.item].name}…`;
+    } else show(h.progress, false);
+    // tints
+    this.hurtFlash = Math.max(0, this.hurtFlash - dt * 1.5);
+    const outside = this.zone && Math.hypot(this.pos.x - this.zone.cx, this.pos.z - this.zone.cz) > this.zone.r && !this.dead;
+    this.stormFlash = Math.max(outside ? 0.35 : 0, this.stormFlash - dt);
+    h.watertint.style.opacity = String(this.hurtFlash * 0.8 + (this.inWater ? 0.12 : 0));
+    h.stormtint.style.opacity = String(this.stormFlash);
+    // floaters
+    if (this.floaters) {
+      const v = new THREE.Vector3();
+      this.floaters = this.floaters.filter((f) => {
+        f.t += dt;
+        if (f.t > 0.9) { f.d.remove(); return false; }
+        v.copy(f.pos); v.y += f.t * 1.2;
+        v.project(this.camera);
+        if (v.z > 1) { f.d.style.opacity = '0'; return true; }
+        f.d.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
+        f.d.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
+        f.d.style.opacity = String(1 - f.t / 0.9);
+        return true;
+      });
+    }
+    this.mmT = (this.mmT || 0) + dt;
+    if (this.mmT > 0.1) { this.mmT = 0; this.drawMinimap(); }
+  }
+
+  drawMinimap() {
+    const g = this.mm, S = 200, VIEW = 140;
+    const img = this.ctx.minimapImg, IS = img.width;
+    const cx = this.dead && this.spectate ? this.remotes.get(this.spectate)?.x ?? this.pos.x : this.pos.x;
+    const cz = this.dead && this.spectate ? this.remotes.get(this.spectate)?.z ?? this.pos.z : this.pos.z;
+    const toPx = (wx, wz) => [((wx - cx) / VIEW + 0.5) * S, ((wz - cz) / VIEW + 0.5) * S];
+    g.save();
+    g.clearRect(0, 0, S, S);
+    g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2); g.clip();
+    g.fillStyle = '#6a5acd'; g.fillRect(0, 0, S, S);
+    const sx = ((cx - VIEW / 2 + 200) / 400) * IS, sz = ((cz - VIEW / 2 + 200) / 400) * IS, sw = (VIEW / 400) * IS;
+    g.drawImage(img, sx, sz, sw, sw, 0, 0, S, S);
+    if (this.zone) this.drawZone(g, toPx, S / VIEW);
+    // self arrow
+    const [px, pz] = toPx(this.pos.x, this.pos.z);
+    if (!this.dead) this.drawArrow(g, px, pz, this.yaw, '#fff');
+    g.restore();
+    g.strokeStyle = '#1b1530'; g.lineWidth = 4;
+    g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2); g.stroke();
+  }
+
+  drawZone(g, toPx, k) {
+    const z = this.zone;
+    g.fillStyle = 'rgba(120,80,255,0.35)';
+    g.beginPath(); g.rect(-1000, -1000, 3000, 3000);
+    const [zx, zz] = toPx(z.cx, z.cz);
+    g.arc(zx, zz, Math.max(0, z.r * k), 0, Math.PI * 2, true);
+    g.fill('evenodd');
+    g.strokeStyle = '#fff'; g.lineWidth = 2;
+    g.beginPath(); g.arc(zx, zz, Math.max(0, z.r * k), 0, Math.PI * 2); g.stroke();
+    const [tx, tz] = toPx(z.tcx, z.tcz);
+    g.setLineDash([5, 4]); g.strokeStyle = '#ffffffcc';
+    g.beginPath(); g.arc(tx, tz, Math.max(0, z.tr * k), 0, Math.PI * 2); g.stroke();
+    g.setLineDash([]);
+  }
+
+  drawArrow(g, x, y, yaw, color) {
+    g.save(); g.translate(x, y); g.rotate(-yaw);
+    g.fillStyle = color; g.strokeStyle = '#1b1530'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(0, -8); g.lineTo(6, 6); g.lineTo(0, 3); g.lineTo(-6, 6); g.closePath();
+    g.fill(); g.stroke(); g.restore();
+  }
+
+  drawBigMap() {
+    const c = this.hud.bigmap.querySelector('canvas');
+    const g = c.getContext('2d'), S = c.width;
+    const toPx = (x, z) => [((x + 200) / 400) * S, ((z + 200) / 400) * S];
+    g.drawImage(this.ctx.minimapImg, 0, 0, S, S);
+    if (this.zone) this.drawZone(g, toPx, S / 400);
+    g.font = 'bold 13px system-ui'; g.textAlign = 'center';
+    for (const p of W.POIS) {
+      const [x, y] = toPx(p.x, p.z);
+      g.lineWidth = 4; g.strokeStyle = '#1b1530'; g.strokeText(p.name, x, y);
+      g.fillStyle = '#fff'; g.fillText(p.name, x, y);
+    }
+    if (!this.dead) { const [x, y] = toPx(this.pos.x, this.pos.z); this.drawArrow(g, x, y, this.yaw, '#ffde59'); }
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    document.removeEventListener('keydown', this.handlers.keydown);
+    document.removeEventListener('keyup', this.handlers.keyup);
+    document.removeEventListener('mousemove', this.handlers.mousemove);
+    document.removeEventListener('mousedown', this.handlers.mousedown);
+    document.removeEventListener('mouseup', this.handlers.mouseup);
+    document.removeEventListener('wheel', this.handlers.wheel);
+    document.removeEventListener('contextmenu', this.handlers.contextmenu);
+    document.removeEventListener('pointerlockchange', this.handlers.lockchange);
+    window.removeEventListener('blur', this.handlers.blur);
+    document.exitPointerLock?.();
+    this.touch?.dispose();
+    this.scene.remove(this.dyn);
+    this.camera.remove(this.vm);
+    this.ctx.env.zoneWall.visible = false;
+    clear(this.hud.floaters);
+  }
+}

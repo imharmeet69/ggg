@@ -1,0 +1,434 @@
+// Menus, login, friends, lobbies and the WebSocket connection.
+import * as THREE from '/vendor/three/three.module.js';
+import { BREEDS, BREED_IDS, MAX_PLAYERS } from './config.js';
+import { makeCat, animateCat, makeGun } from './models.js';
+import { buildWorld, renderMinimap } from './scene.js';
+import { Game } from './game.js';
+import { sfx, unlockAudio, setVolume, getVolume } from './audio.js';
+import { $, $$, el, clear, show, toast } from './dom.js';
+import { getControlSetting, setControlSetting, getControlMode, detectTouchDevice, applyBodyClass } from './touch.js';
+
+const state = { user: null, ws: null, lobby: null, friends: { friends: [], incoming: [], outgoing: [] }, game: null, ctx: null, reconnectT: 1000, kicked: false };
+
+// ---------- API ----------
+async function api(path, body, method = body ? 'POST' : 'GET') {
+  const res = await fetch(`/api/${path}`, {
+    method, headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin',
+  });
+  let data = {};
+  try { data = await res.json(); } catch { /* empty */ }
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+function showScreen(id) {
+  for (const s of $$('.screen')) show(s, s.id === id);
+  document.body.classList.toggle('in-game', id === 'game');
+}
+
+// ---------- Auth ----------
+function passwordIssues(pw, user) {
+  const out = [];
+  if (pw.length < 10) out.push('10+ characters');
+  if (!/[a-z]/.test(pw) || !/[A-Z]/.test(pw)) out.push('upper & lower case');
+  if (!/[0-9]/.test(pw)) out.push('a number');
+  if (!/[^A-Za-z0-9]/.test(pw)) out.push('a symbol');
+  if (user && pw.toLowerCase().includes(user.toLowerCase())) out.push('not your username');
+  return out;
+}
+
+function setupAuth() {
+  let mode = 'login';
+  const form = $('#auth-form'), err = $('#auth-error');
+  const user = $('#auth-user'), pass = $('#auth-pass'), pass2 = $('#auth-pass2');
+  const meter = $('#pw-meter'), rules = $('#pw-rules');
+  const setMode = (m) => {
+    mode = m;
+    $('#tab-login').classList.toggle('active', m === 'login');
+    $('#tab-register').classList.toggle('active', m === 'register');
+    show($('#register-extra'), m === 'register');
+    $('#auth-submit').textContent = m === 'login' ? 'Log in' : 'Create account';
+    pass.autocomplete = m === 'login' ? 'current-password' : 'new-password';
+    err.textContent = '';
+  };
+  $('#tab-login').onclick = () => setMode('login');
+  $('#tab-register').onclick = () => setMode('register');
+  pass.oninput = () => {
+    const issues = passwordIssues(pass.value, user.value);
+    const score = Math.max(0, 5 - issues.length) + (pass.value.length >= 14 ? 1 : 0);
+    meter.value = score;
+    rules.textContent = issues.length ? `Needs: ${issues.join(', ')}` : '✅ Strong password!';
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    unlockAudio();
+    if (mode === 'register') {
+      const issues = passwordIssues(pass.value, user.value);
+      if (issues.length) { err.textContent = `Password needs: ${issues.join(', ')}`; return; }
+      if (pass.value !== pass2.value) { err.textContent = 'Passwords do not match.'; return; }
+    }
+    const btn = $('#auth-submit');
+    btn.disabled = true;
+    try {
+      const r = await api(mode === 'login' ? 'login' : 'register', { username: user.value.trim(), password: pass.value });
+      pass.value = ''; pass2.value = '';
+      enterMenu(r.user);
+    } catch (ex) { err.textContent = ex.message; } finally { btn.disabled = false; }
+  };
+  setMode('login');
+}
+
+// ---------- WebSocket ----------
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const ws = new WebSocket(`${proto}://${location.host}/ws`);
+  state.ws = ws;
+  ws.onopen = () => { state.reconnectT = 1000; $('#conn').textContent = '🟢 Online'; };
+  ws.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch { return; } onMessage(m); };
+  ws.onclose = () => {
+    $('#conn').textContent = '🔴 Reconnecting…';
+    if (state.game) { state.game.dispose(); state.game = null; showScreen('menu'); toast('Lost connection to the match.', 'bad'); }
+    state.lobby = null; renderLobby();
+    if (state.kicked || !state.user) return;
+    setTimeout(async () => {
+      try { await api('me'); connect(); } catch { logoutLocal('Your session ended. Please log in again.'); }
+    }, state.reconnectT);
+    state.reconnectT = Math.min(15000, state.reconnectT * 2);
+  };
+}
+
+export function send(obj) { if (state.ws && state.ws.readyState === 1) state.ws.send(JSON.stringify(obj)); }
+
+function onMessage(m) {
+  switch (m.t) {
+    case 'hello': break;
+    case 'lobby':
+      state.lobby = m.lobby;
+      if (state.game && state.game.ended) exitGame();
+      renderLobby(); renderFriends();
+      break;
+    case 'invite': showInvite(m); break;
+    case 'presence': {
+      const f = state.friends.friends.find((x) => x.id === m.userId);
+      if (f) { f.online = m.online; f.status = m.status; renderFriends(); }
+      break;
+    }
+    case 'friendsChanged': loadFriends(); if (m.toast) { toast(m.toast); sfx.meow(); } break;
+    case 'error': toast(m.msg, 'bad'); break;
+    case 'toast': if (state.game) state.game.onMessage(m); else toast(m.msg); break;
+    case 'kicked': state.kicked = true; logoutLocal(m.reason); break;
+    case 'init': startGame(m); break;
+    case 'pong': break;
+    default: if (state.game) state.game.onMessage(m);
+  }
+}
+
+// ---------- Menu ----------
+async function enterMenu(user) {
+  state.user = user; state.kicked = false;
+  showScreen('menu');
+  renderProfile();
+  renderBreeds();
+  renderLobby();
+  await loadFriends();
+  if (!state.ws || state.ws.readyState > 1) connect();
+  // build the 3D forest in the background so matches start instantly
+  setTimeout(() => ensureCtx(), 300);
+}
+
+function renderProfile() {
+  const u = state.user;
+  $('#me-name').textContent = u.username;
+  $('#me-tag').textContent = u.tag;
+  $('#me-stats').textContent = `🏆 ${u.stats.wins} wins · 💦 ${u.stats.kills} soaks · 🎮 ${u.stats.matches} matches`;
+}
+
+async function refreshMe() { try { state.user = (await api('me')).user; renderProfile(); } catch { /* ignore */ } }
+
+function statBar(label, v) {
+  return el('div', { class: 'stat' }, el('span', { text: label }), el('div', { class: 'bar' }, el('div', { class: `fill w${Math.round(Math.min(1, v) * 10)}` })));
+}
+
+function renderBreeds() {
+  const list = $('#breed-list');
+  clear(list);
+  for (const id of BREED_IDS) {
+    const b = BREEDS[id];
+    const btn = el('button', { class: `breed ${state.user.breed === id ? 'active' : ''}`, onclick: () => chooseBreed(id) },
+      el('span', { class: 'swatch', dataset: { breed: id } }), el('span', { text: b.name }));
+    list.append(btn);
+  }
+  const b = BREEDS[state.user.breed];
+  const info = $('#breed-info');
+  clear(info);
+  info.append(el('h3', { text: b.name }), el('p', { text: b.desc }), el('p', { class: 'perk', text: `⭐ ${b.perk}` }),
+    statBar('Dry meter', b.hp / 125), statBar('Speed', (b.speed - 0.8) / 0.36), statBar('Size', (b.scale - 0.85) / 0.32));
+  preview.setBreed(state.user.breed);
+}
+
+async function chooseBreed(id) {
+  sfx.click();
+  const old = state.user.breed;
+  state.user.breed = id;
+  renderBreeds();
+  try { await api('breed', { breed: id }); } catch (e) { state.user.breed = old; renderBreeds(); toast(e.message, 'bad'); }
+}
+
+// rotating 3D preview of the chosen cat
+const preview = {
+  init() {
+    const canvas = $('#preview');
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+    this.renderer.setSize(260, 260, false);
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(35, 1, 0.1, 50);
+    this.camera.position.set(0, 1.3, -4.2);
+    this.camera.lookAt(0, 0.85, 0);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x88aa66, 1.6));
+    const d = new THREE.DirectionalLight(0xffffff, 2); d.position.set(2, 4, -3); this.scene.add(d);
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(1.2, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7ccf4a }));
+    this.scene.add(ground);
+    this.last = performance.now();
+    const loop = () => {
+      requestAnimationFrame(loop);
+      if (document.hidden || $('#menu').classList.contains('hidden')) return;
+      const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+      if (this.cat) { this.cat.rotation.y += dt * 0.8; animateCat(this.cat, dt, false); }
+      this.renderer.render(this.scene, this.camera);
+    };
+    loop();
+  },
+  setBreed(id) {
+    if (!this.scene) this.init();
+    if (this.cat) this.scene.remove(this.cat);
+    this.cat = makeCat(id);
+    this.cat.rotation.y = Math.PI;
+    this.cat.userData.gunSocket.add(makeGun('rifle'));
+    this.scene.add(this.cat);
+  },
+};
+
+// ---------- Lobby ----------
+function renderLobby() {
+  const play = $('#play-panel'), lob = $('#lobby-panel');
+  const l = state.lobby;
+  show(play, !l); show(lob, !!l);
+  if (!l) return;
+  clear(lob);
+  const isHost = l.hostId === state.user?.id;
+  const title = l.isPublic ? 'Quick Play' : 'Private Lobby';
+  lob.append(el('h2', { text: title }));
+  if (!l.isPublic) {
+    lob.append(el('div', { class: 'code-row' }, 'Lobby code: ', el('code', { text: l.code }),
+      el('button', { class: 'btn small ghost', text: 'Copy', onclick: () => copy(l.code) })),
+    el('p', { class: 'muted', text: 'Invite friends from your friend list, or share the code. Everyone fights everyone (solo)!' }));
+  } else {
+    lob.append(el('p', { class: 'big', text: l.state === 'waiting' ? `Match starts in ${l.startsIn}s…` : 'Match in progress…' }),
+      el('p', { class: 'muted', text: 'Waiting for other players. Bots fill the empty spots.' }));
+  }
+  const slots = el('div', { class: 'slots' });
+  for (let i = 0; i < MAX_PLAYERS; i++) {
+    const m = l.members[i];
+    if (m) {
+      slots.append(el('div', { class: `pslot ${m.id === state.user.id ? 'me' : ''}` },
+        el('span', { class: 'swatch', dataset: { breed: m.breed } }),
+        el('b', { text: m.username }), m.id === l.hostId && !l.isPublic ? el('span', { class: 'crown', text: '👑' }) : null,
+        el('span', { class: 'muted small', text: BREEDS[m.breed]?.name ?? '' }),
+        isHost && !l.isPublic && m.id !== state.user.id ? el('button', { class: 'x', title: 'Remove', text: '✕', onclick: () => send({ t: 'lobby.kick', userId: m.id }) }) : null));
+    } else slots.append(el('div', { class: 'pslot bot' }, el('span', { text: '🤖' }), el('span', { class: 'muted', text: 'Bot will fill this spot' })));
+  }
+  lob.append(slots);
+  const row = el('div', { class: 'row' });
+  if (!l.isPublic) {
+    const sel = el('select', { disabled: !isHost },
+      ...['easy', 'normal', 'hard'].map((d) => el('option', { value: d, selected: l.difficulty === d, text: `Bots: ${d}` })));
+    sel.onchange = () => send({ t: 'lobby.difficulty', d: sel.value });
+    row.append(sel);
+    if (isHost) row.append(el('button', { class: 'btn big', disabled: l.state !== 'waiting', text: l.state === 'waiting' ? `Start match (${l.members.length} + ${MAX_PLAYERS - l.members.length} bots)` : 'Match in progress', onclick: () => { sfx.click(); send({ t: 'lobby.start' }); } }));
+    else row.append(el('p', { class: 'muted', text: l.state === 'waiting' ? 'Waiting for the host to start…' : 'Match in progress…' }));
+  }
+  row.append(el('button', { class: 'btn ghost', text: 'Leave', onclick: () => send({ t: 'lobby.leave' }) }));
+  lob.append(row);
+}
+
+function copy(text) {
+  navigator.clipboard?.writeText(text).then(() => toast('Copied!'), () => toast(text));
+}
+
+function showInvite(m) {
+  sfx.meow(1.2);
+  const box = $('#invite');
+  clear(box);
+  box.append(el('div', {}, el('b', { text: m.from }), ' invited you to a match! 🐾'),
+    el('div', { class: 'row' },
+      el('button', { class: 'btn small', text: 'Join', onclick: () => { send({ t: 'lobby.join', code: m.code }); show(box, false); } }),
+      el('button', { class: 'btn small ghost', text: 'Ignore', onclick: () => show(box, false) })));
+  show(box, true);
+  clearTimeout(showInvite.t);
+  showInvite.t = setTimeout(() => show(box, false), 30000);
+}
+
+// ---------- Friends ----------
+async function loadFriends() {
+  try { state.friends = await api('friends'); renderFriends(); } catch { /* offline */ }
+}
+
+function renderFriends() {
+  const f = state.friends;
+  const box = $('#friends-list');
+  clear(box);
+  if (f.incoming.length) {
+    box.append(el('h4', { text: `Friend requests (${f.incoming.length})` }));
+    for (const r of f.incoming) {
+      box.append(el('div', { class: 'friend req' }, el('div', {}, el('b', { text: r.username }), el('div', { class: 'muted small', text: r.tag })),
+        el('div', { class: 'actions' },
+          el('button', { class: 'btn small', text: 'Accept', onclick: () => respond(r.id, true) }),
+          el('button', { class: 'btn small ghost', text: 'Decline', onclick: () => respond(r.id, false) }))));
+    }
+  }
+  box.append(el('h4', { text: `Friends (${f.friends.length})` }));
+  if (!f.friends.length) box.append(el('p', { class: 'muted small', text: 'No friends yet. Share your Player ID so friends can add you!' }));
+  const order = { 'in-lobby': 0, online: 1, 'in-game': 2, offline: 3 };
+  const canInvite = state.lobby && !state.lobby.isPublic;
+  for (const fr of [...f.friends].sort((a, b) => order[a.status] - order[b.status])) {
+    const inMyLobby = state.lobby?.members.some((m) => m.id === fr.id);
+    box.append(el('div', { class: 'friend' },
+      el('span', { class: `dot ${fr.status}` }),
+      el('div', { class: 'who' }, el('b', { text: fr.username }), el('div', { class: 'muted small', text: `${fr.status.replace('-', ' ')} · ${fr.tag}` })),
+      el('div', { class: 'actions' },
+        canInvite && fr.online && !inMyLobby && fr.status !== 'in-game' ? el('button', { class: 'btn small', text: 'Invite', onclick: () => send({ t: 'lobby.invite', userId: fr.id }) }) : null,
+        inMyLobby ? el('span', { class: 'small', text: '✅ in lobby' }) : null,
+        el('button', { class: 'x', title: 'Remove friend', text: '✕', onclick: () => removeFriend(fr) }))));
+  }
+  if (f.outgoing.length) {
+    box.append(el('h4', { text: 'Sent requests' }));
+    for (const r of f.outgoing) {
+      box.append(el('div', { class: 'friend' }, el('div', { class: 'who' }, el('b', { text: r.username }), el('div', { class: 'muted small', text: 'pending…' })),
+        el('button', { class: 'btn small ghost', text: 'Cancel', onclick: () => respond(r.id, false) })));
+    }
+  }
+}
+
+async function respond(requestId, accept) {
+  try { await api('friends/respond', { requestId, accept }); await loadFriends(); } catch (e) { toast(e.message, 'bad'); }
+}
+
+async function removeFriend(fr) {
+  if (!confirm(`Remove ${fr.username} from your friends?`)) return;
+  try { await api('friends/remove', { userId: fr.id }); await loadFriends(); } catch (e) { toast(e.message, 'bad'); }
+}
+
+// ---------- Account ----------
+function logoutLocal(msg) {
+  state.user = null; state.lobby = null;
+  if (state.game) { state.game.dispose(); state.game = null; }
+  try { state.ws?.close(); } catch { /* ignore */ }
+  showScreen('auth');
+  if (msg) $('#auth-error').textContent = msg;
+}
+
+function setupMenuButtons() {
+  $('#btn-quick').onclick = () => { unlockAudio(); sfx.click(); send({ t: 'lobby.quick' }); };
+  $('#btn-create').onclick = () => { unlockAudio(); sfx.click(); send({ t: 'lobby.create' }); };
+  $('#join-form').onsubmit = (e) => {
+    e.preventDefault(); unlockAudio();
+    const code = $('#join-code').value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(code)) return toast('Lobby codes are 6 letters/numbers.', 'bad');
+    send({ t: 'lobby.join', code });
+  };
+  $('#copy-tag').onclick = () => copy(state.user.tag);
+  $('#add-friend').onsubmit = async (e) => {
+    e.preventDefault();
+    const input = $('#friend-tag');
+    try {
+      const r = await api('friends/request', { tag: input.value.trim() });
+      input.value = '';
+      toast(r.accepted ? 'You are now friends! 🐾' : 'Friend request sent!');
+      loadFriends();
+    } catch (ex) { toast(ex.message, 'bad'); }
+  };
+  $('#btn-account').onclick = () => show($('#account'), true);
+  $('#account-close').onclick = () => show($('#account'), false);
+  $('#btn-logout').onclick = async () => { try { await api('logout', {}); } catch { /* ignore */ } state.kicked = true; logoutLocal(); };
+  $('#btn-logout-all').onclick = async () => {
+    if (!confirm('Log out on every device?')) return;
+    try { await api('logout-all', {}); } catch { /* ignore */ }
+    state.kicked = true; logoutLocal('Logged out on all devices.');
+  };
+  $('#pw-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const cur = $('#pw-cur'), nw = $('#pw-new'), msg = $('#pw-msg');
+    const issues = passwordIssues(nw.value, state.user.username);
+    if (issues.length) { msg.textContent = `New password needs: ${issues.join(', ')}`; return; }
+    try { await api('password', { current: cur.value, next: nw.value }); cur.value = ''; nw.value = ''; msg.textContent = '✅ Password changed. Other devices were logged out.'; } catch (ex) { msg.textContent = ex.message; }
+  };
+  for (const b of $$('#controls-mode button')) b.onclick = () => { sfx.click(); setControlSetting(b.dataset.mode); renderControls(); };
+  renderControls();
+  const vol = $('#volume');
+  vol.value = String(getVolume());
+  vol.oninput = () => setVolume(Number(vol.value));
+}
+
+function renderControls() {
+  const setting = getControlSetting();
+  for (const b of $$('#controls-mode button')) b.classList.toggle('active', b.dataset.mode === setting);
+  const detected = detectTouchDevice() ? 'phone/tablet (touch)' : 'computer (keyboard & mouse)';
+  const mode = getControlMode();
+  $('#controls-hint').textContent = setting === 'auto'
+    ? `Detected a ${detected}, so you'll get ${mode === 'mobile' ? 'touch controls 📱' : 'keyboard & mouse controls 🖱️'}.`
+    : mode === 'mobile' ? 'On-screen joystick and buttons will be shown in matches.' : 'Keyboard & mouse controls will be used in matches.';
+  applyBodyClass();
+}
+
+// ---------- Game ----------
+function ensureCtx() {
+  if (state.ctx) return state.ctx;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  const lowPower = detectTouchDevice();
+  renderer.setPixelRatio(Math.min(lowPower ? 1.25 : 1.5, devicePixelRatio));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.domElement.id = 'view';
+  $('#game').prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.08, 600);
+  scene.add(camera);
+  const env = buildWorld(scene);
+  if (lowPower) env.sun.shadow.mapSize.set(1024, 1024);
+  const minimapImg = renderMinimap(320);
+  addEventListener('resize', () => {
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  });
+  state.ctx = { renderer, scene, camera, env, minimapImg };
+  return state.ctx;
+}
+
+function startGame(init) {
+  const ctx = ensureCtx();
+  if (state.game) state.game.dispose();
+  applyBodyClass();
+  showScreen('game');
+  state.game = new Game(ctx, init, send, () => exitGame());
+}
+
+function exitGame() {
+  if (state.game) { state.game.dispose(); state.game = null; }
+  show($('#hud'), false);
+  showScreen('menu');
+  renderLobby(); loadFriends(); refreshMe();
+}
+
+// ---------- boot ----------
+async function boot() {
+  setupAuth();
+  setupMenuButtons();
+  setInterval(() => send({ t: 'ping', n: Date.now() }), 20000);
+  try { const r = await api('session'); if (r.user) enterMenu(r.user); else showScreen('auth'); } catch { showScreen('auth'); }
+}
+boot();

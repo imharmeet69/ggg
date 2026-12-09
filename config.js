@@ -1,0 +1,116 @@
+// Shared game configuration (used by both server and browser).
+
+export const MAX_PLAYERS = 10;
+
+export const PLAYER = {
+  baseSpeed: 7,
+  sprintMul: 1.45,
+  waterSpeedMul: 0.7,
+  jumpVel: 7.5,
+  gravity: 22,
+  radius: 0.45,
+  eyeHeight: 1.25,
+  maxReserve: 120,
+  startReserve: 30,
+  slots: 2,
+};
+
+// Five playable cat breeds.
+export const BREEDS = {
+  tabby: {
+    name: 'Tabby', hp: 100, speed: 1.0, scale: 1.0, reserveMul: 1, reloadMul: 1, healMul: 1,
+    desc: 'Balanced all-rounder. Good at everything.',
+    perk: 'No weaknesses',
+    colors: { body: 0xe8a04a, dark: 0x9a5a22, belly: 0xfff1d6, eye: 0x6fcf3f, nose: 0xff8fa3 },
+  },
+  siamese: {
+    name: 'Siamese', hp: 85, speed: 1.14, scale: 0.95, reserveMul: 1, reloadMul: 1, healMul: 1,
+    desc: 'Sleek and speedy. Hard to hit, easy to soak.',
+    perk: '+14% move speed',
+    colors: { body: 0xf3e6cc, dark: 0x5a3b2a, belly: 0xfffaf0, eye: 0x4fb3ff, nose: 0x6b4a3a },
+  },
+  persian: {
+    name: 'Persian', hp: 125, speed: 0.9, scale: 1.05, reserveMul: 1, reloadMul: 1, healMul: 1,
+    desc: 'So fluffy it takes ages to get soaked.',
+    perk: '+25% dry meter',
+    colors: { body: 0xf5f5f7, dark: 0xb9b9c6, belly: 0xffffff, eye: 0xf0a020, nose: 0xffa0b4 },
+  },
+  mainecoon: {
+    name: 'Maine Coon', hp: 110, speed: 0.96, scale: 1.15, reserveMul: 1.5, reloadMul: 1, healMul: 1,
+    desc: 'Big, bushy, and carries extra water.',
+    perk: '+50% water reserve',
+    colors: { body: 0x7a5236, dark: 0x3e2716, belly: 0xe9d6bd, eye: 0xd9c13a, nose: 0x3a2418 },
+  },
+  sphynx: {
+    name: 'Sphynx', hp: 90, speed: 1.06, scale: 0.95, reserveMul: 1, reloadMul: 0.6, healMul: 1.3,
+    desc: 'No fur to dry, so it reloads and heals fast.',
+    perk: 'Fast reload, +30% healing',
+    colors: { body: 0xf2bfa8, dark: 0xd99883, belly: 0xf8d3c3, eye: 0x7de0b0, nose: 0xe87d8c },
+  },
+};
+export const BREED_IDS = Object.keys(BREEDS);
+
+// Water guns. tank = shots per fill, cost = water per shot when reloading.
+export const WEAPONS = {
+  pistol: {
+    name: 'Squirt Pistol', rarity: 'common', dmg: 10, interval: 0.26, tank: 14, cost: 1,
+    speed: 48, grav: 14, spread: 0.012, pellets: 1, reload: 1.0, auto: false, life: 1.6, size: 0.12,
+    color: 0xff6fae, accent: 0xffe14d,
+  },
+  rifle: {
+    name: 'Splash Rifle', rarity: 'rare', dmg: 8, interval: 0.11, tank: 32, cost: 1,
+    speed: 56, grav: 12, spread: 0.022, pellets: 1, reload: 1.8, auto: true, life: 1.7, size: 0.12,
+    color: 0x34c3ff, accent: 0xff9f1c,
+  },
+  shotgun: {
+    name: 'Super Soaker', rarity: 'rare', dmg: 9, interval: 0.85, tank: 6, cost: 3,
+    speed: 42, grav: 16, spread: 0.085, pellets: 7, reload: 2.0, auto: false, life: 0.9, size: 0.14,
+    color: 0x7ee04f, accent: 0x7d3cff,
+  },
+  sniper: {
+    name: 'Hydro Sniper', rarity: 'epic', dmg: 60, interval: 1.2, tank: 4, cost: 5,
+    speed: 130, grav: 4, spread: 0.002, pellets: 1, reload: 2.4, auto: false, life: 2.2, size: 0.16,
+    color: 0xa86bff, accent: 0x2ee6c8, scope: true,
+  },
+  balloon: {
+    name: 'Balloon Lobber', rarity: 'legendary', dmg: 50, interval: 1.0, tank: 3, cost: 8,
+    speed: 28, grav: 20, spread: 0.01, pellets: 1, reload: 2.2, auto: false, life: 3.0, size: 0.35,
+    splash: 4.5, color: 0xffb020, accent: 0xff3d6e,
+  },
+};
+export const WEAPON_IDS = Object.keys(WEAPONS);
+
+export const RARITY_COLORS = {
+  common: '#cfd8dc', rare: '#3aa0ff', epic: '#b065ff', legendary: '#ffb020',
+};
+
+// Healing treats + water bottles.
+export const ITEMS = {
+  bottle: { name: 'Water Bottle', water: 40 },
+  fish: { name: 'Fish Treat', heal: 20, time: 1.0, max: 6, key: '3' },
+  tuna: { name: 'Tuna Can', heal: 50, time: 2.5, max: 3, key: '4' },
+  catnip: { name: 'Catnip Cookie', heal: 30, time: 1.5, max: 2, boost: 8, boostMul: 1.25, key: '5' },
+};
+export const TREAT_IDS = ['fish', 'tuna', 'catnip'];
+
+// The shrinking safe zone. Outside it is the "Bath Storm".
+export const ZONE_START_RADIUS = 290;
+export const ZONE_PHASES = [
+  { wait: 45, shrink: 30, r: 150, dps: 1 },
+  { wait: 35, shrink: 25, r: 85, dps: 2 },
+  { wait: 30, shrink: 22, r: 45, dps: 4 },
+  { wait: 25, shrink: 20, r: 20, dps: 7 },
+  { wait: 20, shrink: 20, r: 0, dps: 12 },
+];
+
+export const BOT_NAMES = [
+  'Mittens', 'Whiskers', 'Biscuit', 'Pumpkin', 'Noodle', 'Mochi', 'Pickles', 'Socks',
+  'Ziggy', 'Pepper', 'Muffin', 'Clover', 'Tofu', 'Sprinkles', 'Nugget', 'Waffles',
+  'Bean', 'Luna', 'Gizmo', 'Marbles',
+];
+
+export const BOT_DIFFICULTY = {
+  easy: { aimError: 0.09, reaction: 0.85, sight: 45, fireMul: 1.6 },
+  normal: { aimError: 0.05, reaction: 0.5, sight: 60, fireMul: 1.25 },
+  hard: { aimError: 0.025, reaction: 0.28, sight: 75, fireMul: 1.0 },
+};
