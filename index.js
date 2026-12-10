@@ -45,7 +45,8 @@ app.use((req, res, next) => {
 // All files share one folder, so only these browser files are ever sent.
 // Server code, package files and the database are never served.
 const CLIENT_FILES = ['index.html', 'style.css', 'app.js', 'audio.js', 'dom.js', 'game.js', 'models.js',
-  'scene.js', 'touch.js', 'config.js', 'world.js', 'three.module.js', 'three.core.js', 'pow.js'];
+  'scene.js', 'touch.js', 'config.js', 'world.js', 'three.module.js', 'three.core.js', 'pow.js',
+  'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
 for (const f of CLIENT_FILES) app.get(`/${f}`, (req, res) => res.sendFile(path.join(ROOT, f)));
 app.get('/', (req, res) => res.sendFile(path.join(ROOT, 'index.html')));
 

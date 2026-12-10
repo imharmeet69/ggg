@@ -151,6 +151,7 @@ Every file is in one folder (no subfolders), so the whole project can be uploade
 | `index.js`, `auth.js`, `db.js`, `hub.js`, `match.js`, `bot.js` | Server (runs on Node.js, never sent to browsers) |
 | `config.js`, `world.js` | Shared by server and browser (breeds, guns, the 4 maps) |
 | `index.html`, `style.css`, `app.js`, `game.js`, `touch.js`, `models.js`, `scene.js`, `audio.js`, `dom.js`, `pow.js` | Browser game (`pow.js` = sign-up puzzle) |
+| `icon-192.png`, `icon-512.png`, `manifest.webmanifest` | Game icon (browser tab, phone home screen / “Add to Home Screen”) |
 | `setup-oracle.sh` | One-command server install for Oracle Cloud / Ubuntu |
 | `three.module.js`, `three.core.js` | three.js 3D library (copied in so the page also loads without `node_modules`) |
 

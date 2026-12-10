@@ -16,7 +16,7 @@ export const PLAYER = {
 };
 
 // Shown in the menu and in /api/version, so you can see which version a server runs.
-export const GAME_VERSION = '2.2.0';
+export const GAME_VERSION = '2.2.1';
 
 // Respawn mode: every cat has a few lives. Most soaks at the end = Cat King.
 export const LIVES = 5;
