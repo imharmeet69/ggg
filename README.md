@@ -134,7 +134,7 @@ Then everyone signs up, shares their Player ID, and adds each other as friends. 
 The game is a full installable web app (PWA): it has `manifest.json`, the icons in `icons/`, and the service worker `sw.js`. PWABuilder turns it into an Android app.
 
 1. **Put the game online with HTTPS**, e.g. on Render (see above). Open `https://<your-app>.onrender.com` once to check that it works.
-2. Go to **https://www.pwabuilder.com**, paste that address and press **Start**. It should find the manifest, the service worker and the icons. Small warnings, such as missing screenshots, don't stop the build.
+2. Go to **https://www.pwabuilder.com**, paste that address and press **Start**. It should find the manifest, the service worker (`sw.js`, registered by `sw-register.js`), the icons and the screenshots (`icons/screenshot-*.png`). The remaining info items are optional and don't stop the build. An **IARC age rating** comes from the free questionnaire in the Google Play Console, once you publish there.
 3. Press **Package For Stores**, then **Android** and **Generate Package**. Under **All Settings**:
    - **Package ID:** `com.catroyale.game`, or your own, like `com.yourname.catroyale`
    - **App name:** Cat Royale. **Launcher name:** Cat Royale
@@ -179,7 +179,8 @@ Every file is in one folder, except the app icons, which are in the `icons/` fol
 | `config.js`, `world.js` | Shared by server and browser (breeds, guns, the 4 maps) |
 | `index.html`, `style.css`, `app.js`, `game.js`, `touch.js`, `models.js`, `scene.js`, `audio.js`, `dom.js`, `pow.js` | Browser game (`pow.js` = sign-up puzzle) |
 | `icons/icon-192.png`, `icons/icon-512.png`, `icons/maskable-192.png`, `icons/maskable-512.png` | App icons (browser tab, home screen, Android app). The *maskable* ones fill the whole square, for Android's round and squircle icon shapes |
-| `manifest.json`, `sw.js` | Make the game an installable app (PWA): the app's name, icons and colours, plus a service worker so PWABuilder can build the Android APK |
+| `manifest.json`, `sw.js`, `sw-register.js` | Make the game an installable app (PWA): the app's name, icons, screenshots and colours, plus a service worker so PWABuilder can build the Android APK |
+| `icons/screenshot-*.png` | Screenshots shown in the app-install dialog and by PWABuilder |
 | `setup-oracle.sh` | One-command server install for Oracle Cloud / Ubuntu |
 | `three.module.js`, `three.core.js` | three.js 3D library (copied in so the page also loads without `node_modules`) |
 

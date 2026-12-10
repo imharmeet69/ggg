@@ -47,9 +47,9 @@ app.use((req, res, next) => {
 // Server code, package files and the database are never served.
 const CLIENT_FILES = ['index.html', 'style.css', 'app.js', 'audio.js', 'dom.js', 'game.js', 'models.js',
   'scene.js', 'touch.js', 'config.js', 'world.js', 'three.module.js', 'three.core.js', 'pow.js',
-  'manifest.json', 'sw.js'];
+  'manifest.json', 'sw.js', 'sw-register.js'];
 // manifest.json and sw.js must never be cached for long, or the installed app (APK) would miss updates.
-const NO_CACHE = new Set(['manifest.json', 'sw.js', 'index.html']);
+const NO_CACHE = new Set(['manifest.json', 'sw.js', 'sw-register.js', 'index.html']);
 for (const f of CLIENT_FILES) {
   app.get(`/${f}`, (req, res) => {
     if (NO_CACHE.has(f)) res.setHeader('Cache-Control', 'no-cache');

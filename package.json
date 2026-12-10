@@ -1,6 +1,6 @@
 {
   "name": "cat-royale",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Online cartoon battle royale FPS: cats with water guns in a forest.",
   "type": "module",
   "main": "index.js",

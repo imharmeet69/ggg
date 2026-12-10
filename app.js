@@ -12,13 +12,6 @@ import { MAPS, MAP_IDS, getWorld } from './world.js';
 document.getElementById('version').textContent = `v${GAME_VERSION}`;
 import { getControlSetting, setControlSetting, getControlMode, detectTouchDevice, applyBodyClass } from './touch.js';
 
-// Installable app (PWA / Android APK): register the service worker. It never blocks the game.
-if ('serviceWorker' in navigator && window.isSecureContext) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register(`sw.js?v=${encodeURIComponent(GAME_VERSION)}`).catch(() => {});
-  });
-}
-
 const state = { user: null, ws: null, lobby: null, friends: { friends: [], incoming: [], outgoing: [] }, game: null, ctx: null, reconnectT: 1000, kicked: false };
 
 // ---------- API ----------
