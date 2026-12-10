@@ -304,7 +304,8 @@ function renderLobby() {
     }
     lob.append(el('h3', { text: isHost ? 'Choose a map' : 'Map' }), maps);
   } else {
-    lob.append(el('p', { class: 'muted', text: '🎲 Map: random' }));
+    const lvl = { easy: '😺 Easy', normal: '😼 Normal', hard: '😾 Hard' }[l.difficulty] || l.difficulty;
+    lob.append(el('p', { class: 'muted', text: `🎲 Map: random · 🤖 Bots: ${lvl}` }));
   }
   const slots = el('div', { class: 'slots' });
   for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -424,7 +425,19 @@ function logoutLocal(msg) {
 }
 
 function setupMenuButtons() {
-  $('#btn-quick').onclick = () => { unlockAudio(); sfx.click(); send({ t: 'lobby.quick' }); };
+  // Bot level for Quick Play (remembered on this device).
+  const BOT_LEVELS = ['easy', 'normal', 'hard'];
+  const getBotLevel = () => { try { const v = localStorage.getItem('cr_botlevel'); return BOT_LEVELS.includes(v) ? v : 'normal'; } catch { return 'normal'; } };
+  const showBotLevel = () => { const cur = getBotLevel(); $$('#bot-level button').forEach((b) => b.classList.toggle('active', b.dataset.d === cur)); };
+  $$('#bot-level button').forEach((b) => {
+    b.onclick = () => {
+      sfx.click();
+      try { localStorage.setItem('cr_botlevel', b.dataset.d); } catch { /* private mode */ }
+      showBotLevel();
+    };
+  });
+  showBotLevel();
+  $('#btn-quick').onclick = () => { unlockAudio(); sfx.click(); send({ t: 'lobby.quick', d: getBotLevel() }); };
   $('#btn-create').onclick = () => { unlockAudio(); sfx.click(); send({ t: 'lobby.create' }); };
   $('#join-form').onsubmit = (e) => {
     e.preventDefault(); unlockAudio();

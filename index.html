@@ -14,7 +14,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.json">
-  <script src="sw-register.js" data-v="2.3.1"></script>
+  <script src="sw-register.js" data-v="2.4.0"></script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -77,8 +77,16 @@
       <div class="card center-col">
         <div id="play-panel">
           <h2>Play</h2>
+          <div class="controls-pick bot-pick">
+            <span>🤖 Bot level:</span>
+            <div class="seg" id="bot-level">
+              <button type="button" data-d="easy">😺 Easy</button>
+              <button type="button" data-d="normal">😼 Normal</button>
+              <button type="button" data-d="hard">😾 Hard</button>
+            </div>
+          </div>
           <button id="btn-quick" class="btn big" type="button">⚡ Quick Play</button>
-          <p class="muted small">Join a public match. Empty spots are filled with bots after 25 seconds.</p>
+          <p class="muted small">Join a public match with players who picked the same bot level. Empty spots are filled with bots after 25 seconds.</p>
           <button id="btn-create" class="btn big alt" type="button">🏠 Create private lobby</button>
           <p class="muted small">Play with your friends — any number from 1 to 10. Bots fill the rest. Everyone is on their own!</p>
           <div class="controls-pick">

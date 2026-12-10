@@ -142,9 +142,13 @@ export class Hub {
         break;
       }
       case 'lobby.quick': {
+        // Bot level is chosen before Quick Play. Each level has its own public queue,
+        // so everyone in a quick match gets the bot level they picked.
+        const diff = Object.hasOwn(BOT_DIFFICULTY, m.d) ? m.d : 'normal';
+        if (c.lobby?.isPublic && c.lobby.state === 'waiting' && c.lobby.difficulty === diff) return;
         if (c.lobby) this.leaveLobby(c);
-        let l = [...this.lobbies.values()].find((x) => x.isPublic && x.state === 'waiting' && x.members.length < MAX_PLAYERS);
-        if (!l) l = new Lobby(this, true);
+        let l = [...this.lobbies.values()].find((x) => x.isPublic && x.state === 'waiting' && x.difficulty === diff && x.members.length < MAX_PLAYERS);
+        if (!l) { l = new Lobby(this, true); l.difficulty = diff; }
         this.joinLobby(c, l);
         break;
       }
@@ -181,7 +185,7 @@ export class Hub {
       }
       case 'lobby.difficulty': {
         const l = c.lobby;
-        if (!l || l.hostId !== c.user.id || !Object.hasOwn(BOT_DIFFICULTY, m.d)) return;
+        if (!l || l.isPublic || l.hostId !== c.user.id || !Object.hasOwn(BOT_DIFFICULTY, m.d)) return;
         l.difficulty = m.d; l.broadcast();
         break;
       }

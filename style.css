@@ -370,3 +370,7 @@ body.in-game .version-tag { display: none; }
 .pslot .rtag + .kick { margin-left: 6px; }
 .pslot .kick:hover { background: #ffc2cc; }
 .ready-btn { background: #3ccf7a; }
+
+/* Quick Play bot level picker */
+.bot-pick { margin: 4px 0 10px; }
+.bot-pick .seg button.active { background: var(--blue, #5ec8ff); color: var(--ink); }
