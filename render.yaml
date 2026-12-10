@@ -16,6 +16,12 @@ services:
         value: "1"
       - key: DATA_DIR
         value: /var/data
+      # Android app (PWABuilder): paste the SHA-256 fingerprint from assetlinks.json here
+      # so the app opens without a browser address bar. See README "Make an Android APK".
+      # - key: ANDROID_SHA256
+      #   value: "AB:CD:...:EF"
+      # - key: ANDROID_PACKAGE
+      #   value: com.catroyale.game
     disk:
       name: cat-data
       mountPath: /var/data

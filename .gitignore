@@ -1,3 +1,9 @@
 node_modules/
 data/
 *.zip
+# Android signing key from PWABuilder: keep private, never commit
+*.keystore
+*.jks
+signing-key-info.txt
+*.apk
+*.aab

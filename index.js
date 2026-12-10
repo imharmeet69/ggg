@@ -1,6 +1,7 @@
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { q, tx } from './db.js';
@@ -46,9 +47,44 @@ app.use((req, res, next) => {
 // Server code, package files and the database are never served.
 const CLIENT_FILES = ['index.html', 'style.css', 'app.js', 'audio.js', 'dom.js', 'game.js', 'models.js',
   'scene.js', 'touch.js', 'config.js', 'world.js', 'three.module.js', 'three.core.js', 'pow.js',
-  'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
-for (const f of CLIENT_FILES) app.get(`/${f}`, (req, res) => res.sendFile(path.join(ROOT, f)));
-app.get('/', (req, res) => res.sendFile(path.join(ROOT, 'index.html')));
+  'manifest.json', 'sw.js'];
+// manifest.json and sw.js must never be cached for long, or the installed app (APK) would miss updates.
+const NO_CACHE = new Set(['manifest.json', 'sw.js', 'index.html']);
+for (const f of CLIENT_FILES) {
+  app.get(`/${f}`, (req, res) => {
+    if (NO_CACHE.has(f)) res.setHeader('Cache-Control', 'no-cache');
+    if (f === 'manifest.json') res.type('application/manifest+json');
+    if (f === 'sw.js') res.setHeader('Service-Worker-Allowed', '/');
+    res.sendFile(path.join(ROOT, f));
+  });
+}
+app.get('/', (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(ROOT, 'index.html')); });
+
+// App icons: only plain PNG names inside the icons folder are served (no other files, no "..").
+const ICON_DIR = path.join(ROOT, 'icons');
+app.get('/icons/:name', (req, res) => {
+  const name = String(req.params.name);
+  if (!/^[a-z0-9-]{1,40}\.png$/.test(name) || !fs.existsSync(path.join(ICON_DIR, name))) return res.status(404).end();
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(path.join(ICON_DIR, name));
+});
+
+// Digital Asset Links for the Android app (PWABuilder / Trusted Web Activity).
+// With this, the APK opens full screen without a browser address bar.
+// Either put PWABuilder's assetlinks.json in the project folder, or set
+// ANDROID_SHA256 (the key fingerprint(s), comma separated) and optionally ANDROID_PACKAGE.
+app.get('/.well-known/assetlinks.json', (req, res) => {
+  const file = path.join(ROOT, 'assetlinks.json');
+  res.setHeader('Cache-Control', 'no-cache');
+  if (fs.existsSync(file)) return res.type('application/json').sendFile(file);
+  const prints = (process.env.ANDROID_SHA256 || '').split(',').map((s) => s.trim().toUpperCase())
+    .filter((s) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(s));
+  const pkg = /^[a-zA-Z][\w]*(\.[a-zA-Z][\w]*)+$/.test(process.env.ANDROID_PACKAGE || '') ? process.env.ANDROID_PACKAGE : 'com.catroyale.game';
+  res.json(prints.length ? [{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: pkg, sha256_cert_fingerprints: prints },
+  }] : []);
+});
 
 // ---------- Origin check (CSRF defence in depth; cookie is also SameSite=Strict) ----------
 function originOk(req) {

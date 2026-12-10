@@ -22,6 +22,7 @@ An online, cartoon-style first-person **battle royale** where the players are **
 - **Water:** guns get filled at **rivers**. Stand in the water and press **R** to fill up for free, and your reserve tops up on its own. **Water bottles** found as loot let you carry spare water.
 - **Healing treats:** 🐟 Fish Treat (+20), 🥫 Tuna Can (+50), 🍪 Catnip Cookie (+30 and a speed boost).
 - **Private lobby Ready check & Kick:** players press ✅ I'm ready!, the match can only start once everyone is ready, and the host can kick anyone (they can't rejoin unless re-invited).
+- **Installable app & Android APK:** add it to your home screen, or build an Android APK with PWABuilder (see *Make an Android APK* below).
 - **4 maps** (240 × 240 m each, small enough that you find fights fast). The lobby host picks one, or Random. Quick Play is always random.
   | Map | Look |
   |---|---|
@@ -128,6 +129,32 @@ Friends need to reach your server. Options:
 
 Then everyone signs up, shares their Player ID, and adds each other as friends. One person creates a private lobby and invites the rest. Everyone except the host presses **✅ I'm ready!** The host's Start button stays locked ("Waiting for N players to get ready…") until every player is ready; then the host presses Start and bots fill the empty seats up to 10. The host can **🚫 Kick** any player from the lobby. A kicked player can't rejoin with the code unless the host invites them again.
 
+## Make an Android APK (PWABuilder)
+
+The game is a full installable web app (PWA): it has `manifest.json`, the icons in `icons/`, and the service worker `sw.js`. PWABuilder turns it into an Android app.
+
+1. **Put the game online with HTTPS**, e.g. on Render (see above). Open `https://<your-app>.onrender.com` once to check that it works.
+2. Go to **https://www.pwabuilder.com**, paste that address and press **Start**. It should find the manifest, the service worker and the icons. Small warnings, such as missing screenshots, don't stop the build.
+3. Press **Package For Stores**, then **Android** and **Generate Package**. Under **All Settings**:
+   - **Package ID:** `com.catroyale.game`, or your own, like `com.yourname.catroyale`
+   - **App name:** Cat Royale. **Launcher name:** Cat Royale
+   - **Signing key:** *Create new*. Fill in your name and organisation and choose passwords
+4. **Download** the zip and unpack it. It contains:
+   - the **`.apk`** file to install on phones,
+   - the **`.aab`** file for uploading to the Google Play Store,
+   - **`signing.keystore`** and **`signing-key-info.txt`**: **keep these safe and private**. You need the same key for every app update. Never put them on GitHub.
+   - **`assetlinks.json`**.
+5. **Remove the browser address bar** inside the app by proving that you own the website. Do *one* of these, then redeploy:
+   - copy `assetlinks.json` from the zip into the project folder (next to `index.js`), commit and push it, **or**
+   - on Render, open **Environment** and add `ANDROID_SHA256` = the SHA-256 fingerprint from `assetlinks.json` (it looks like `AB:CD:…`, 32 pairs). If you used a different Package ID, also add `ANDROID_PACKAGE` = that ID.
+
+   Check that `https://<your-app>.onrender.com/.well-known/assetlinks.json` shows your package and fingerprint.
+6. **Install it:** copy the `.apk` to your phone, open it and allow "Install unknown apps" when Android asks. Friends can install the same `.apk`.
+
+The app always loads the newest version of the game from your server, so you don't need a new APK when you update the game. Only build a new one if you change the app name, the icons or the Package ID; use the same signing key.
+
+If you uploaded the Play Store `.aab`, Google re-signs the app. Then also add Google's fingerprint (Play Console → *Setup* → *App signing*) to `ANDROID_SHA256`, separated by a comma.
+
 ## Security
 
 - Passwords are hashed with **scrypt** (N=32768, random 16-byte salt) and compared in constant time.
@@ -144,14 +171,15 @@ Then everyone signs up, shares their Player ID, and adds each other as friends. 
 
 ## Project layout
 
-Every file is in one folder (no subfolders), so the whole project can be uploaded to GitHub in one go.
+Every file is in one folder, except the app icons, which are in the `icons/` folder (PWABuilder expects them there). When you upload to GitHub in the browser, drag the `icons` folder in together with the other files: GitHub's upload page keeps folders.
 
 | Files | Role |
 |---|---|
 | `index.js`, `auth.js`, `db.js`, `hub.js`, `match.js`, `bot.js` | Server (runs on Node.js, never sent to browsers) |
 | `config.js`, `world.js` | Shared by server and browser (breeds, guns, the 4 maps) |
 | `index.html`, `style.css`, `app.js`, `game.js`, `touch.js`, `models.js`, `scene.js`, `audio.js`, `dom.js`, `pow.js` | Browser game (`pow.js` = sign-up puzzle) |
-| `icon-192.png`, `icon-512.png`, `manifest.webmanifest` | Game icon (browser tab, phone home screen / “Add to Home Screen”) |
+| `icons/icon-192.png`, `icons/icon-512.png`, `icons/maskable-192.png`, `icons/maskable-512.png` | App icons (browser tab, home screen, Android app). The *maskable* ones fill the whole square, for Android's round and squircle icon shapes |
+| `manifest.json`, `sw.js` | Make the game an installable app (PWA): the app's name, icons and colours, plus a service worker so PWABuilder can build the Android APK |
 | `setup-oracle.sh` | One-command server install for Oracle Cloud / Ubuntu |
 | `three.module.js`, `three.core.js` | three.js 3D library (copied in so the page also loads without `node_modules`) |
 
