@@ -1,6 +1,6 @@
 // In-match client: movement, shooting, rendering other cats, HUD.
 import * as THREE from './three.module.js';
-import { BREEDS, WEAPONS, WEAPON_IDS, ITEMS, PLAYER, RARITY_COLORS, TREAT_IDS, WEATHER, HIDE, TRAPS } from './config.js';
+import { BREEDS, WEAPONS, WEAPON_IDS, ITEMS, PLAYER, RARITY_COLORS, TREAT_IDS, WEATHER, HIDE, TRAPS, MODES, KOTH } from './config.js';
 import { makeCat, animateCat, makeGun, makeLootMesh, toon } from './models.js';
 import { sfx, startAmbient, stopAmbient } from './audio.js';
 import { MatchProps, makeBoxMesh } from './extras.js';
@@ -40,6 +40,9 @@ export class Game {
     this.lastSnapRecv = 0; this.lastSnapTm = 0;
     this.zone = null; this.left = init.players.length;
     this.maxLives = init.lives || 5; this.lives = this.maxLives;
+    this.mode = MODES[init.mode] ? init.mode : 'respawn';
+    this.koth = this.mode === 'koth'; this.kothTarget = init.kothTarget || KOTH.target;
+    this.hillState = { holder: 0, contested: false, moveIn: 0, top: [] };
     this.timeLeft = init.matchTime || 0; this.kingId = 0; this.respawnAt = 0;
     this.remotes = new Map();
     this.loot = new Map();
@@ -85,8 +88,11 @@ export class Game {
     this.setupHud();
     this.bindInput();
     if (this.touchMode) this.touch = new TouchControls(this, $('#game'));
-    const wx = WEATHER[this.weather];
-    this.centerMsg(`${this.W.def.emoji} ${this.W.name} · ${wx.emoji} ${wx.name} — ${this.maxLives} lives each. Most soaks = 👑 Cat King!`, 4000);
+    const wx = WEATHER[this.weather], md = MODES[this.mode];
+    const goal = { respawn: `${this.maxLives} lives each. Most soaks = 👑 Cat King!`, lastcat: 'ONE life each. Be the last dry cat!',
+      sniper: `Snipers only! ${this.maxLives} lives each. Most soaks wins.`, koth: `Stand ALONE in the golden hill to score. First to ${this.kothTarget}!` }[this.mode];
+    this.centerMsg(`${md.emoji} ${md.name} · ${this.W.def.emoji} ${this.W.name} · ${wx.emoji} ${wx.name} — ${goal}`, 4500);
+    if (this.koth) this.makeHill(init.hill);
     this.lastFrame = performance.now();
     this.raf = requestAnimationFrame(() => this.frame());
   }
@@ -304,6 +310,37 @@ export class Game {
     return w && WEAPONS[w.type].scope ? 0.3 : 0.75;
   }
 
+  // ---------- King of the Hill ----------
+  makeHill(h) {
+    const g = new THREE.Group();
+    const R = KOTH.radius;
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 16, 40, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+    ring.position.y = 6;
+    const disc = new THREE.Mesh(new THREE.RingGeometry(R - 0.6, R, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+    const flag = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 4, 6), toon(0xeeeeee)); pole.position.y = 2;
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.05), toon(0xffd23f)); cloth.position.set(0.7, 3.5, 0);
+    flag.add(pole, cloth);
+    g.add(ring, disc, flag);
+    this.hill = { g, ring, disc, cloth, x: 0, z: 0, r: R };
+    this.dyn.add(g);
+    if (h) this.setHill(h);
+  }
+  setHill(h) {
+    if (!this.hill) return;
+    this.hill.x = h.x; this.hill.z = h.z;
+    const y = this.W.groundY(h.x, h.z);
+    this.hill.g.position.set(h.x, y + 0.05, h.z);
+  }
+  updateHill() {
+    if (!this.hill) return;
+    const hs = this.hillState, c = hs.contested ? 0xff5a5a : hs.holder === this.myId ? 0x5aff7a : hs.holder ? 0xff9f1c : 0xffd23f;
+    this.hill.ring.material.color.setHex(c); this.hill.disc.material.color.setHex(c); this.hill.cloth.material.color?.setHex?.(c);
+    this.hill.ring.material.opacity = 0.18 + Math.sin(this.time * 3) * 0.06;
+  }
+
   // ---------- hiding spots & traps ----------
   /** E / ✋ button: pick up a gun, get in or out of a box, climb a tree or jump down. */
   interact() {
@@ -374,6 +411,7 @@ export class Game {
       case 'respawn': this.onRespawn(m); break;
       case 'end': this.onEnd(m); break;
       case 'loot': for (const id of m.del) this.removeLoot(id); for (const l of m.add) this.addLoot(l); break;
+      case 'hill': this.setHill(m); if (!this.ended) { this.centerMsg('⛰️ The hill moved! Check your map.', 1800); sfx.click(); } break;
       case 'boxes': for (const b of m.b) this.props.setBox(b); break;
       case 'traps': for (const id of m.del) this.props.removeTrap(id); for (const t of m.add) this.props.addTrap(t); break;
       case 'trapped': this.onTrapped(m); break;
@@ -394,6 +432,11 @@ export class Game {
     if (this.snaps.length > 30) this.snaps.shift();
     const z = m.z;
     this.zone = { cx: z[0], cz: z[1], r: z[2], tcx: z[3], tcz: z[4], tr: z[5], left: z[6], stage: z[7], phase: z[8] };
+    if (m.kh) {
+      const prev = this.hillState.holder;
+      this.hillState = { holder: m.kh[0], contested: !!m.kh[1], moveIn: m.kh[2], top: m.kh[3] || [] };
+      if (prev !== m.kh[0] && m.kh[0] === this.myId && !this.ended) { this.centerMsg('⛰️ You hold the hill! Keep it!', 1500); sfx.pickup(); }
+    }
     this.left = m.left;
     if (typeof m.tl === 'number') this.timeLeft = m.tl;
     for (const a of m.pl) {
@@ -418,6 +461,21 @@ export class Game {
 
   // The Cat King is whoever has the most soaks right now.
   updateKing() {
+    if (this.koth) { // the leader is whoever has the most hill points
+      const top = this.hillState.top[0];
+      const myPts = this.me.pts || 0;
+      let id = top ? top[0] : 0, pts = top ? top[1] : 0;
+      if (myPts > pts) { id = this.myId; pts = myPts; }
+      if (id !== this.kingId) {
+        this.kingId = id;
+        for (const r of this.remotes.values()) {
+          const k = r.info.id === id;
+          if (r.tag.userData.king !== k) { r.tag.userData.king = k; this.drawTag(r.tag, r.hp, r.maxHp); }
+        }
+      }
+      this.kingKills = pts;
+      return;
+    }
     let bestId = 0, best = 0;
     const consider = (id, kills) => { if (kills > best || (kills === best && kills > 0 && id === this.kingId)) { best = kills; bestId = id; } };
     consider(this.myId, this.me.kills || 0);
@@ -563,10 +621,10 @@ export class Game {
     clear(d);
     d.append(
       el('div', { class: 'panel' },
-        el('h1', { text: 'Out of lives! 💦' }),
+        el('h1', { text: this.mode === 'lastcat' ? 'Soaked! You are out 💦' : 'Out of lives! 💦' }),
         el('p', { text: by }),
         el('p', { class: 'big', text: `💦 ${this.me.kills || 0} soaks` }),
-        el('p', { class: 'muted', text: 'You can still win 👑 Cat King if nobody beats your soaks!' }),
+        el('p', { class: 'muted', text: this.mode === 'lastcat' ? 'Watch who becomes the Last Cat Standing!' : 'You can still win 👑 Cat King if nobody beats your soaks!' }),
         el('div', { class: 'actions' },
           el('button', { class: 'btn', text: '👀 Watch', onclick: () => { show(d, false); this.lock(); } }),
           el('button', { class: 'btn ghost', text: '🏠 Back to lobby', onclick: () => this.leave() }))));
@@ -580,6 +638,7 @@ export class Game {
   }
 
   livesText() {
+    if (this.koth) return '♾️ lives';
     return `${'❤️'.repeat(Math.max(0, this.lives))}${'🤍'.repeat(Math.max(0, this.maxLives - this.lives))}`;
   }
 
@@ -615,17 +674,25 @@ export class Game {
     const king = m.standings[0];
     const e = this.hud.end;
     clear(e);
+    const koth = m.mode === 'koth', last = m.mode === 'lastcat';
     const rows = m.standings.map((s) => el('tr', { class: s.id === this.myId ? 'me' : '' },
       el('td', { text: s.place === 1 ? '👑' : `#${s.place}` }), el('td', { text: s.id === this.myId ? `${s.name} (you)` : s.name }),
-      el('td', { text: BREEDS[s.breed]?.name ?? '' }), el('td', { text: String(s.kills) }), el('td', { text: String(s.deaths) })));
+      el('td', { text: BREEDS[s.breed]?.name ?? '' }), ...(koth ? [el('td', { text: String(s.pts ?? 0) })] : []),
+      el('td', { text: String(s.kills) }), el('td', { text: String(s.deaths) })));
+    const label = koth ? 'KING OF THE HILL' : last ? 'LAST CAT STANDING' : m.mode === 'sniper' ? 'SNIPER KING' : 'CAT KING';
+    const crown = koth ? '⛰️' : last ? '🐾' : m.mode === 'sniper' ? '🎯' : '👑';
+    const stat = !king ? '' : koth ? `⭐ ${king.pts ?? 0} hill points` : last ? (king.lives > 0 ? '🏆 Stayed dry to the end!' : `💦 ${king.kills} soaks`) : `💦 ${king.kills} soaks`;
+    const sub = won ? (koth ? 'You ruled the hill! 🐾' : last ? 'The last dry cat. Purrfect! 🐾' : 'The most soaks in the whole match. Long live the king! 🐾')
+      : (koth ? 'Most hill points wins. Better luck next time, kitty.' : last ? 'Only one cat can stay dry. Better luck next time!' : 'Most soaks wins the crown. Better luck next time, kitty.');
     e.append(el('div', { class: 'panel wide king-panel' },
-      el('div', { class: 'king-crown', text: '👑' }),
-      el('div', { class: 'king-label', text: 'CAT KING' }),
+      el('div', { class: 'king-crown', text: crown }),
+      el('div', { class: 'king-label', text: label }),
       el('h1', { class: 'gold', text: won ? 'YOU!' : (king ? king.name : '—') }),
-      el('p', { class: 'big', text: king ? `💦 ${king.kills} soaks` : '' }),
-      el('p', { class: 'muted', text: won ? 'The most soaks in the whole match. Long live the king! 🐾' : 'Most soaks wins the crown. Better luck next time, kitty.' }),
+      el('p', { class: 'big', text: stat }),
+      el('p', { class: 'muted', text: sub }),
       el('table', { class: 'standings' },
-        el('tr', {}, el('th', { text: 'Rank' }), el('th', { text: 'Cat' }), el('th', { text: 'Breed' }), el('th', { text: 'Soaks' }), el('th', { text: 'Soaked' })), rows),
+        el('tr', {}, el('th', { text: 'Rank' }), el('th', { text: 'Cat' }), el('th', { text: 'Breed' }), ...(koth ? [el('th', { text: 'Points' })] : []),
+          el('th', { text: 'Soaks' }), el('th', { text: 'Soaked' })), rows),
       el('div', { class: 'actions' },
         el('span', { class: 'muted small', text: 'Back to the lobby in a few seconds…' }),
         el('button', { class: 'btn', text: '🏠 Back to lobby now', onclick: () => this.leave() }))));
@@ -790,6 +857,7 @@ export class Game {
     this.updateProjectiles(dt);
     this.updateLoot(dt);
     this.updateInteract();
+    this.updateHill();
     this.props.update(dt, this.camera.position);
     this.updateCamera(dt);
     this.updateZoneVisual();
@@ -958,7 +1026,7 @@ export class Game {
   updateZoneVisual() {
     const z = this.zone;
     const wall = this.ctx.env.zoneWall;
-    if (!z) { wall.visible = false; return; }
+    if (!z || this.koth) { wall.visible = false; return; } // no Bath Storm in King of the Hill
     wall.visible = true;
     wall.position.set(z.cx, 30, z.cz);
     wall.scale.set(Math.max(0.1, z.r), 1, Math.max(0.1, z.r));
@@ -1008,9 +1076,14 @@ export class Game {
     h.alive.textContent = `🐱 ${this.left} ${this.left === 1 ? 'cat' : 'cats'} left`;
     h.kills.textContent = `💦 ${this.me.kills || 0} soaks`;
     h.lives.textContent = this.livesText();
+    show(h.lives, !this.koth && this.maxLives > 1);
     h.mtime.textContent = `⏱️ ${fmtTime(this.timeLeft)} left`;
     h.mtime.classList.toggle('warn', this.timeLeft <= 30);
-    h.king.textContent = this.kingId ? `👑 King: ${this.kingId === this.myId ? 'YOU' : this.nameOf(this.kingId)} (${this.kingKills})` : '👑 King: nobody yet';
+    if (this.koth) {
+      const hs = this.hillState, who = hs.holder === this.myId ? 'YOU hold it!' : hs.contested ? '⚔️ Contested!' : hs.holder ? `${this.nameOf(hs.holder)} holds it` : 'free';
+      h.king.textContent = `⛰️ Hill: ${who} · ⭐ ${this.me.pts || 0}/${this.kothTarget}` + (this.kingId && this.kingId !== this.myId ? ` · Leader: ${this.nameOf(this.kingId)} ${this.kingKills}` : '');
+    } else if (this.mode === 'lastcat') h.king.textContent = `🐾 Last Cat Standing · ${this.kingId ? `most soaks: ${this.kingId === this.myId ? 'YOU' : this.nameOf(this.kingId)} (${this.kingKills})` : 'stay dry!'}`;
+    else h.king.textContent = this.kingId ? `👑 King: ${this.kingId === this.myId ? 'YOU' : this.nameOf(this.kingId)} (${this.kingKills})` : '👑 King: nobody yet';
     if (this.dead && this.respawnAt && !this.ended && this.lives > 0) this.updateRespawnBar();
     if (this.zone) {
       const z = this.zone;
@@ -1020,6 +1093,7 @@ export class Game {
       else if (z.stage === 'wait') txt = `🛁 Bath Storm closes in ${fmtTime(z.left)}`;
       else if (z.stage === 'shrink') txt = `🛁 Bath Storm closing! ${fmtTime(z.left)}`;
       else txt = '🛁 Final circle!';
+      if (this.koth) { h.zone.textContent = `⛰️ Hill moves in ${this.hillState.moveIn}s · no Bath Storm`; } else
       h.zone.textContent = txt + (outside && !this.dead ? '  ⚠️ YOU ARE IN THE STORM' : '');
       h.zone.classList.toggle('warn', outside && !this.dead);
     }
@@ -1094,7 +1168,8 @@ export class Game {
     const H = this.W.MAP_HALF, SZ = H * 2;
     const sx = ((cx - VIEW / 2 + H) / SZ) * IS, sz = ((cz - VIEW / 2 + H) / SZ) * IS, sw = (VIEW / SZ) * IS;
     g.drawImage(img, sx, sz, sw, sw, 0, 0, S, S);
-    if (this.zone) this.drawZone(g, toPx, S / VIEW);
+    if (this.zone && !this.koth) this.drawZone(g, toPx, S / VIEW);
+    if (this.hill) this.drawHill(g, toPx, S / VIEW, true);
     // self arrow
     const [px, pz] = toPx(this.pos.x, this.pos.z);
     if (!this.dead) this.drawArrow(g, px, pz, this.yaw, '#fff');
@@ -1118,6 +1193,18 @@ export class Game {
     g.setLineDash([]);
   }
 
+  drawHill(g, toPx, k, clampEdge) {
+    let [x, y] = toPx(this.hill.x, this.hill.z);
+    const S = 200, c = S / 2;
+    if (clampEdge) { // off the minimap: pin it to the edge so you know where to go
+      const dx = x - c, dy = y - c, d = Math.hypot(dx, dy), max = c - 12;
+      if (d > max) { x = c + dx / d * max; y = c + dy / d * max; }
+    }
+    g.fillStyle = 'rgba(255,210,63,0.45)'; g.strokeStyle = '#ffd23f'; g.lineWidth = 3;
+    g.beginPath(); g.arc(x, y, Math.max(6, this.hill.r * k), 0, Math.PI * 2); g.fill(); g.stroke();
+    g.font = '14px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('⛰️', x, y);
+  }
+
   drawArrow(g, x, y, yaw, color) {
     g.save(); g.translate(x, y); g.rotate(-yaw);
     g.fillStyle = color; g.strokeStyle = '#1b1530'; g.lineWidth = 2;
@@ -1131,7 +1218,8 @@ export class Game {
     const H = this.W.MAP_HALF, SZ = H * 2;
     const toPx = (x, z) => [((x + H) / SZ) * S, ((z + H) / SZ) * S];
     g.drawImage(this.ctx.minimapImg, 0, 0, S, S);
-    if (this.zone) this.drawZone(g, toPx, S / SZ);
+    if (this.zone && !this.koth) this.drawZone(g, toPx, S / SZ);
+    if (this.hill) this.drawHill(g, toPx, S / SZ, false);
     g.font = 'bold 13px system-ui'; g.textAlign = 'center';
     for (const p of this.W.POIS) {
       const [x, y] = toPx(p.x, p.z);

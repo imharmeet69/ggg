@@ -1,6 +1,6 @@
 // Menus, login, friends, lobbies and the WebSocket connection.
 import * as THREE from './three.module.js';
-import { BREEDS, BREED_IDS, MAX_PLAYERS, GAME_VERSION, WEATHER, WEATHER_IDS } from './config.js';
+import { BREEDS, BREED_IDS, MAX_PLAYERS, GAME_VERSION, WEATHER, WEATHER_IDS, MODES, MODE_IDS } from './config.js';
 import { makeCat, animateCat, makeGun } from './models.js';
 import { buildWorld, renderMinimap } from './scene.js';
 import { Game } from './game.js';
@@ -296,6 +296,17 @@ function renderLobby() {
   }
   // Map choice: the host picks for private lobbies; quick play is always a random map.
   if (!l.isPublic) {
+    // Game mode (host picks)
+    const modes = el('div', { class: 'maps mode-cards' });
+    const curMode = l.mode || 'respawn';
+    for (const id of MODE_IDS) {
+      const md = MODES[id];
+      modes.append(el('button', {
+        type: 'button', class: `mapcard mode-${id} ${curMode === id ? 'sel' : ''}`, disabled: !isHost && curMode !== id,
+        title: md.desc, onclick: () => { if (isHost && curMode !== id) { sfx.click(); send({ t: 'lobby.mode', mode: id }); } },
+      }, el('span', { class: 'mapemoji', text: md.emoji }), el('b', { text: md.name }), el('span', { class: 'muted small', text: md.desc })));
+    }
+    lob.append(el('h3', { text: isHost ? 'Choose a game mode' : 'Game mode' }), modes);
     const maps = el('div', { class: 'maps' });
     const choices = [...MAP_IDS.map((id) => ({ id, ...MAPS[id] })), { id: 'random', emoji: '🎲', name: 'Random', desc: 'Surprise me!' }];
     for (const mp of choices) {
@@ -320,7 +331,7 @@ function renderLobby() {
     if (forced) lob.append(el('p', { class: 'muted small', text: `${MAPS[l.map].emoji} ${MAPS[l.map].name} only has: ${forced.map((w) => `${WEATHER[w].emoji} ${WEATHER[w].name}`).join(', ')}.` }));
   } else {
     const lvl = { easy: '😺 Easy', normal: '😼 Normal', hard: '😾 Hard' }[l.difficulty] || l.difficulty;
-    lob.append(el('p', { class: 'muted', text: `🎲 Map: random · 🌦️ Weather: random · 🤖 Bots: ${lvl}` }));
+    lob.append(el('p', { class: 'muted', text: `👑 Mode: Cat King · 🎲 Map: random · 🌦️ Weather: random · 🤖 Bots: ${lvl}` }));
   }
   const slots = el('div', { class: 'slots' });
   for (let i = 0; i < MAX_PLAYERS; i++) {

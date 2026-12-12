@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { q } from './db.js';
 import { Match } from './match.js';
-import { MAX_PLAYERS, BOT_DIFFICULTY, WEATHER_IDS } from './config.js';
+import { MAX_PLAYERS, BOT_DIFFICULTY, WEATHER_IDS, MODE_IDS } from './config.js';
 import { MAP_IDS } from './world.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -23,6 +23,7 @@ class Lobby {
     this.difficulty = 'normal';
     this.map = 'random'; // a map id from world.js, or 'random'
     this.weather = 'random'; // a WEATHER id from config.js, or 'random'
+    this.mode = 'respawn'; // a MODES id from config.js
     this.state = 'waiting';
     this.startAt = isPublic ? Date.now() + QUICK_COUNTDOWN * 1000 : null;
     this.match = null;
@@ -32,7 +33,7 @@ class Lobby {
   }
   view() {
     return {
-      code: this.code, isPublic: this.isPublic, hostId: this.hostId, difficulty: this.difficulty, map: this.map, weather: this.weather, state: this.state,
+      code: this.code, isPublic: this.isPublic, hostId: this.hostId, difficulty: this.difficulty, map: this.map, weather: this.weather, mode: this.mode, state: this.state,
       startsIn: this.startAt ? Math.max(0, Math.ceil((this.startAt - Date.now()) / 1000)) : null,
       max: MAX_PLAYERS,
       members: this.members.map((id) => {
@@ -204,6 +205,13 @@ export class Hub {
         l.weather = m.weather; l.broadcast();
         break;
       }
+      case 'lobby.mode': {
+        const l = c.lobby;
+        if (!l || l.isPublic || l.hostId !== c.user.id || l.state !== 'waiting') return;
+        if (typeof m.mode !== 'string' || !MODE_IDS.includes(m.mode)) return;
+        l.mode = m.mode; l.broadcast();
+        break;
+      }
       case 'lobby.kick': {
         const l = c.lobby;
         const id = Number(m.userId);
@@ -286,7 +294,7 @@ export class Hub {
     l.state = 'in-game';
     if (l.isPublic) this.lobbies.delete(l.code); // no one else can join a started public match
     const match = new Match({
-      humans, difficulty: l.difficulty, map: l.map, weather: l.weather,
+      humans, difficulty: l.difficulty, map: l.map, weather: l.weather, mode: l.mode,
       onEnd: () => {
         l.match = null;
         for (const c of humans) {

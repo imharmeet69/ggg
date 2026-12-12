@@ -1,4 +1,4 @@
-# 🐾💦 Cat Royale v2.7
+# 🐾💦 Cat Royale v2.8
 
 An online, cartoon-style first-person **battle royale** where the players are **cats** and the weapons are **water guns**.
 10 cats drop into a forest, and the last dry cat wins. It's solo only: everyone fights everyone, friends included.
@@ -29,6 +29,13 @@ An online, cartoon-style first-person **battle royale** where the players are **
 - **Bot level in Quick Play:** pick 😺 Easy, 😼 Normal or 😾 Hard above the Quick Play button (remembered on your device). You're matched with players who picked the same level. In private lobbies the host picks it.
 - **Private lobby Ready check & Kick:** players press ✅ I'm ready!, the match can only start once everyone is ready, and the host can kick anyone (they can't rejoin unless re-invited).
 - **Installable app & Android APK:** add it to your home screen, or build an Android APK with PWABuilder (see *Make an Android APK* below).
+- **🎮 4 game modes** (the private-lobby host picks; Quick Play is always Cat King):
+  | Mode | Rules |
+  |---|---|
+  | 👑 Cat King | 5 lives each. Most soaks when the match ends wins the crown |
+  | 🐾 Last Cat Standing | Only one life! The last dry cat wins |
+  | 🎯 Sniper Only | Everyone starts with a Hydro Sniper and only snipers drop. 5 lives, most soaks wins |
+  | ⛰️ King of the Hill | Unlimited respawns, no Bath Storm. A golden hill moves every 45 s; stand in it **alone** to score 1 point a second (two or more cats = contested, nobody scores). First to 45 points wins, otherwise the most points when time runs out |
 - **8 maps** (240 × 240 m each, small enough that you find fights fast). The lobby host picks one, or Random. Quick Play is always random.
   | Map | Look |
   |---|---|

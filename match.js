@@ -1,6 +1,6 @@
 import {
   BREEDS, BREED_IDS, WEAPONS, WEAPON_IDS, ITEMS, TREAT_IDS, PLAYER, MAX_PLAYERS,
-  zonePlan, BOT_NAMES, BOT_DIFFICULTY, LIVES, respawnDelay, SPAWN_SHIELD, MATCH_TIME,
+  MODES, KOTH, zonePlan, BOT_NAMES, BOT_DIFFICULTY, LIVES, respawnDelay, SPAWN_SHIELD, MATCH_TIME,
   WEATHER_IDS, RAIN_REFILL_EVERY, HIDE, TRAPS, TRAP_RESPAWN, TRAP_RADIUS,
 } from './config.js';
 import { getWorld, mulberry32, MAPS, MAP_IDS, WATER_LEVEL } from './world.js';
@@ -13,7 +13,9 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const fin = (n) => typeof n === 'number' && Number.isFinite(n);
 
 export class Match {
-  constructor({ humans, difficulty, map, weather, onEnd }) {
+  constructor({ humans, difficulty, map, weather, mode, onEnd }) {
+    this.mode = Object.hasOwn(MODES, mode) ? mode : 'respawn';
+    this.lives = MODES[this.mode].lives;
     this.mapId = Object.hasOwn(MAPS, map) ? map : MAP_IDS[Math.floor(Math.random() * MAP_IDS.length)];
     this.W = getWorld(this.mapId);
     this.zonePlan = zonePlan(this.W.MAP_HALF);
@@ -59,6 +61,8 @@ export class Match {
     const R0 = this.zonePlan.start;
     this.zone = { cx: 0, cz: 0, r: R0, fcx: 0, fcz: 0, fr: R0, tcx: 0, tcz: 0, tr: R0, phase: -1, stage: 'wait', t0: GRACE, dps: 0.5 };
     this.nextZonePhase();
+    this.hill = null;
+    if (this.mode === 'koth') { this.zone.r = this.zone.tr = this.zone.fr = this.W.MAP_HALF * 2; this.moveHill(true); }
   }
 
   addPlayer(id, name, breed, isBot, client, spawn) {
@@ -67,11 +71,11 @@ export class Match {
       id, name, breed, isBot, client, userId: client?.user.id ?? null,
       x: spawn[0], y: this.W.groundY(spawn[0], spawn[1]), z: spawn[1], yaw: this.rnd() * Math.PI * 2, pitch: 0,
       hp: b.hp, maxHp: b.hp, alive: true, connected: !!client,
-      slots: [{ type: 'pistol', tank: WEAPONS.pistol.tank }, null], slot: 0,
+      slots: [this.starterGun(), null], slot: 0,
       reserve: PLAYER.startReserve, maxReserve: Math.round(PLAYER.maxReserve * b.reserveMul),
       treats: { fish: 1, tuna: 0, catnip: 0 },
       using: null, reloading: null, lastFire: -10, boostUntil: 0,
-      kills: 0, deaths: 0, lives: LIVES, respawnAt: 0, shieldUntil: 0, outAt: 0,
+      kills: 0, deaths: 0, lives: this.lives, pts: 0, respawnAt: 0, shieldUntil: 0, outAt: 0,
       place: 0, moveBudget: 3, moving: false, sprint: false,
       dirty: true, lastHurtBy: null,
       lastShot: -10, revealUntil: 0, hidden: false, box: 0, slowUntil: 0, slipUntil: 0,
@@ -79,6 +83,40 @@ export class Match {
     if (isBot) initBot(p, this);
     this.players.set(id, p);
     return p;
+  }
+
+  /** The gun every cat starts (and respawns) with. */
+  starterGun() { const t = this.mode === 'sniper' ? 'sniper' : 'pistol'; return { type: t, tank: WEAPONS[t].tank }; }
+
+  // ---------- King of the Hill ----------
+  /** Moves the hill to a random place (a POI most of the time) away from water. */
+  moveHill(silent = false) {
+    const W = this.W, prev = this.hill;
+    for (let i = 0; i < 60; i++) {
+      let x, z;
+      if (i < 30 && W.POIS.length) { const p = W.POIS[Math.floor(this.rnd() * W.POIS.length)]; x = p.x; z = p.z; }
+      else { x = (this.rnd() * 2 - 1) * (W.PLAY_HALF - 25); z = (this.rnd() * 2 - 1) * (W.PLAY_HALF - 25); }
+      if (W.waterDistAt(x, z) < KOTH.radius * 0.5) continue;
+      if (prev && Math.hypot(prev.x - x, prev.z - z) < 40) continue;
+      this.hill = { x: r2(x), z: r2(z), r: KOTH.radius, until: this.time + KOTH.moveEvery, holder: 0, contested: false };
+      if (!silent) this.broadcast({ t: 'hill', x: this.hill.x, z: this.hill.z, r: this.hill.r });
+      return;
+    }
+    if (prev) prev.until = this.time + KOTH.moveEvery;
+  }
+  updateHill(dt) {
+    if (this.time >= this.hill.until) this.moveHill();
+    const h = this.hill, inside = [];
+    for (const p of this.players.values()) if (p.alive && Math.hypot(p.x - h.x, p.z - h.z) < h.r && Math.abs(p.y - this.W.groundY(h.x, h.z)) < 6) inside.push(p);
+    h.contested = inside.length > 1;
+    h.holder = inside.length === 1 ? inside[0].id : 0;
+    if (inside.length === 1 && this.time > GRACE) {
+      const p = inside[0];
+      const before = Math.floor(p.pts);
+      p.pts += dt;
+      if (Math.floor(p.pts) !== before) p.dirty = true;
+      if (p.pts >= KOTH.target) this.finish();
+    }
   }
 
   pickSpawns(n) {
@@ -102,6 +140,7 @@ export class Match {
     if (r < 0.45) return { kind: 'item', type: 'fish' };
     if (r < 0.57) return { kind: 'item', type: 'tuna' };
     if (r < 0.63) return { kind: 'item', type: 'catnip' };
+    if (this.mode === 'sniper') return { kind: 'weapon', type: 'sniper' };
     const w = this.rnd();
     const type = w < 0.25 ? 'pistol' : w < 0.52 ? 'rifle' : w < 0.76 ? 'shotgun' : w < 0.89 ? 'sniper' : 'balloon';
     return { kind: 'weapon', type };
@@ -126,7 +165,7 @@ export class Match {
       }
     }
     // Sheds always contain something good.
-    for (const s of this.W.SHEDS) this.makeLoot(s.x, s.z, { kind: 'weapon', type: this.rnd() < 0.5 ? 'rifle' : this.rnd() < 0.6 ? 'shotgun' : 'sniper' });
+    for (const s of this.W.SHEDS) this.makeLoot(s.x, s.z, { kind: 'weapon', type: this.mode === 'sniper' ? 'sniper' : this.rnd() < 0.5 ? 'rifle' : this.rnd() < 0.6 ? 'shotgun' : 'sniper' });
     for (let i = 0; i < 60; i++) {
       const x = (this.rnd() * 2 - 1) * (this.W.PLAY_HALF - 4), z = (this.rnd() * 2 - 1) * (this.W.PLAY_HALF - 4);
       if (okSpot(x, z)) this.makeLoot(x, z, this.randomLootType());
@@ -212,7 +251,7 @@ export class Match {
       if (!p.client) continue;
       p.client.send({
         t: 'init', you: p.id, players, difficulty: this.difficulty, map: this.mapId,
-        loot: [...this.loot.values()], grace: GRACE, lives: LIVES, matchTime: MATCH_TIME,
+        loot: [...this.loot.values()], grace: GRACE, lives: this.lives, mode: this.mode, hill: this.hill || null, kothTarget: KOTH.target, matchTime: MATCH_TIME,
         weather: this.weather, boxes: [...this.boxes.values()], traps: [...this.traps.values()],
         spawn: [p.x, p.y, p.z, p.yaw],
       });
@@ -272,7 +311,12 @@ export class Match {
 
   /** Ranking: most soaks, then fewest deaths, then most lives left, then who stayed in longest. */
   ranking() {
-    return [...this.players.values()].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || b.lives - a.lives
+    const all = [...this.players.values()];
+    if (this.mode === 'koth') return all.sort((a, b) => b.pts - a.pts || b.kills - a.kills || a.deaths - b.deaths || a.id - b.id);
+    if (this.mode === 'lastcat') { // still in the game first, then whoever lasted longest
+      return all.sort((a, b) => (b.lives > 0) - (a.lives > 0) || (b.outAt || Infinity) - (a.outAt || Infinity) || b.kills - a.kills || a.id - b.id);
+    }
+    return all.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || b.lives - a.lives
       || (b.outAt || Infinity) - (a.outAt || Infinity) || a.id - b.id);
   }
 
@@ -301,7 +345,7 @@ export class Match {
     p.yaw = Math.atan2(x - this.zone.cx, z - this.zone.cz); // face the middle of the circle
     p.pitch = 0;
     p.hp = p.maxHp; p.alive = true; p.dirty = true;
-    p.slots = [{ type: 'pistol', tank: WEAPONS.pistol.tank }, null]; p.slot = 0;
+    p.slots = [this.starterGun(), null]; p.slot = 0;
     p.reserve = PLAYER.startReserve; p.treats = { fish: 1, tuna: 0, catnip: 0 };
     p.using = null; p.reloading = null; p.boostUntil = 0; p.zoneAcc = 0;
     p.moveBudget = 3; p.lastHurtBy = null;
@@ -521,7 +565,7 @@ export class Match {
     if (final) { v.outAt = this.time; this.order.push(v.id); } else v.respawnAt = this.time + respawnDelay(v.deaths);
     this.broadcast({ t: 'kill', k: killer ? killer.id : 0, v: v.id, w: weapon, left: this.inGameCount(), out: final });
     this.send(v, { t: 'dead', killer: killer ? killer.id : 0, lives: v.lives, final, respawnIn: final ? 0 : respawnDelay(v.deaths) });
-    if (this.inGameCount() <= 1) this.finish();
+    if (this.mode !== 'koth' && this.inGameCount() <= 1) this.finish();
   }
 
   saveStats(p, won) {
@@ -538,9 +582,9 @@ export class Match {
     const king = ranked[0];
     for (const p of this.players.values()) if (p.userId) this.saveStats(p, p === king);
     const standings = ranked.map((p) => ({
-      id: p.id, name: p.name, breed: p.breed, place: p.place, kills: p.kills, deaths: p.deaths, lives: p.lives, isBot: p.isBot,
+      id: p.id, name: p.name, breed: p.breed, place: p.place, kills: p.kills, deaths: p.deaths, lives: p.lives, pts: Math.floor(p.pts), isBot: p.isBot,
     }));
-    this.broadcast({ t: 'end', winner: king ? king.id : 0, standings });
+    this.broadcast({ t: 'end', winner: king ? king.id : 0, mode: this.mode, standings });
     setTimeout(() => { this.stop(); this.onEnd(); }, 12000);
   }
 
@@ -637,7 +681,8 @@ export class Match {
   tick(dt) {
     this.time += dt;
     this.tickN++;
-    if (!this.ended) this.updateZone();
+    if (!this.ended && this.mode !== 'koth') this.updateZone(); // no Bath Storm in King of the Hill
+    if (!this.ended && this.hill) this.updateHill(dt);
     const z = this.zone;
 
     if (!this.ended && this.time >= MATCH_TIME) this.finish();
@@ -714,6 +759,10 @@ export class Match {
       z: [r2(z.cx), r2(z.cz), r2(z.r), r2(z.tcx), r2(z.tcz), r2(z.tr), Math.ceil(this.zoneTimeLeft()), z.stage, z.phase],
       left: this.inGameCount(), tl: Math.max(0, Math.ceil(MATCH_TIME - this.time)),
     };
+    if (this.hill) { // hill state + the top 3 scores
+      const top = [...this.players.values()].filter((p) => p.pts >= 1).sort((a, b) => b.pts - a.pts).slice(0, 3).map((p) => [p.id, Math.floor(p.pts)]);
+      base.kh = [this.hill.holder, this.hill.contested ? 1 : 0, Math.ceil(this.hill.until - this.time), top];
+    }
     if (!hidden.length) { this.broadcast({ ...base, pl }); return; }
     for (const v of this.players.values()) {
       if (!v.client || !v.connected) continue;
@@ -727,7 +776,7 @@ export class Match {
     p.dirty = false;
     this.send(p, {
       t: 'me', hp: Math.ceil(p.hp), maxHp: p.maxHp, alive: p.alive, slots: p.slots, slot: p.slot,
-      reserve: Math.floor(p.reserve), maxReserve: p.maxReserve, treats: p.treats, kills: p.kills, lives: p.lives, deaths: p.deaths,
+      reserve: Math.floor(p.reserve), maxReserve: p.maxReserve, treats: p.treats, kills: p.kills, lives: p.lives, deaths: p.deaths, pts: Math.floor(p.pts),
       using: p.using ? { item: p.using.item, p: r2(p.using.t / p.using.total), total: p.using.total } : null,
       reloading: p.reloading ? { p: r2(p.reloading.t / p.reloading.total), total: p.reloading.total } : null,
       boost: Math.max(0, r2(p.boostUntil - this.time)),

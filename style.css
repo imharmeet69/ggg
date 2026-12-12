@@ -417,3 +417,11 @@ body.touch-mode #hidebadge { top: 46px; font-size: .8em; }
 .wx-cards .mapcard { min-width: 0; padding: 8px 6px; }
 .wx-cards .mapcard .small { display: none; }
 @media (max-width: 700px) { .maps.wx-cards { grid-template-columns: repeat(3, 1fr); } }
+
+/* v2.8 game modes */
+.maps.mode-cards { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 700px) { .maps.mode-cards { grid-template-columns: repeat(2, 1fr); } }
+.mode-respawn { background: linear-gradient(160deg, #fff1b8, #fff 70%); }
+.mode-lastcat { background: linear-gradient(160deg, #ffd6d6, #fff 70%); }
+.mode-sniper { background: linear-gradient(160deg, #d6e8ff, #fff 70%); }
+.mode-koth { background: linear-gradient(160deg, #d9f5c4, #fff3b0 60%, #fff 85%); }

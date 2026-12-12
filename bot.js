@@ -9,6 +9,7 @@ export function initBot(p, m) {
     think: m.rnd() * 0.5, goal: null, mode: 'wander', target: null, threat: null, lastSeen: null,
     strafeDir: 1, strafeT: 0, reactT: 0, stuckT: 0, lastX: p.x, lastZ: p.z, detour: 0, detourDir: [0, 0], lootId: 0,
     trapSense: m.rnd() < 0.55, // only some bots watch where they step
+    hillLove: m.rnd() < 0.5, // King of the Hill: most bots go for the hill
   };
 }
 
@@ -87,6 +88,8 @@ function think(p, m) {
     if (rp && rd < 120) { b.goal = { x: rp[0], z: rp[1] }; b.goalType = 'water'; return; }
   }
 
+  // King of the Hill: armed bots far from the hill skip loot and run there
+  const rushHill = m.hill && b.hillLove && Math.hypot(p.x - m.hill.x, p.z - m.hill.z) > 25 && p.slots.some((s) => s && s.tank > 0);
   // ---- loot ----
   const myRank = bestWeaponRank(p);
   const hasFree = p.slots.some((s) => !s);
@@ -106,8 +109,19 @@ function think(p, m) {
     const score = value / (8 + dd);
     if (score > lootScore) { lootScore = score; lootBest = l; }
   }
-  if (lootBest) {
+  if (lootBest && !rushHill) {
     b.mode = 'loot'; b.lootId = lootBest.id; b.goal = { x: lootBest.x, z: lootBest.z }; b.goalType = 'loot';
+    return;
+  }
+
+  // ---- King of the Hill: head for the hill ----
+  if (m.hill && b.hillLove) {
+    const h = m.hill, dh = Math.hypot(p.x - h.x, p.z - h.z);
+    if (dh > h.r * 0.6 || b.goalType !== 'hill') {
+      const a = m.rnd() * Math.PI * 2, r = h.r * 0.5 * m.rnd();
+      b.goal = { x: h.x + Math.cos(a) * r, z: h.z + Math.sin(a) * r }; b.goalType = 'hill';
+    }
+    b.mode = 'hill';
     return;
   }
 

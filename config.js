@@ -16,7 +16,7 @@ export const PLAYER = {
 };
 
 // Shown in the menu and in /api/version, so you can see which version a server runs.
-export const GAME_VERSION = '2.7.0';
+export const GAME_VERSION = '2.8.0';
 
 // Respawn mode: every cat has a few lives. Most soaks at the end = Cat King.
 export const LIVES = 5;
@@ -190,3 +190,13 @@ export const TRAPS = {
 };
 export const TRAP_RESPAWN = 25; // seconds until a used trap appears somewhere else
 export const TRAP_RADIUS = 0.9;
+
+// ---------- Game modes (v2.8) ----------
+export const MODES = {
+  respawn: { name: 'Cat King', emoji: '👑', desc: '5 lives each. Most soaks wins the crown.', lives: 5 },
+  lastcat: { name: 'Last Cat Standing', emoji: '🐾', desc: 'Only ONE life! The last dry cat wins.', lives: 1 },
+  sniper: { name: 'Sniper Only', emoji: '🎯', desc: 'Everyone gets Hydro Snipers. No other guns!', lives: 5 },
+  koth: { name: 'King of the Hill', emoji: '⛰️', desc: 'Hold the moving hill alone to score. First to 45 points wins!', lives: 99 },
+};
+export const MODE_IDS = Object.keys(MODES);
+export const KOTH = { radius: 9, moveEvery: 45, target: 45 };
