@@ -404,3 +404,12 @@ body.in-game .version-tag { display: none; }
 .swatch-btn { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--ink); cursor: pointer; }
 .swatch-btn.active { outline: 3px solid var(--pink); outline-offset: 2px; }
 #pause .panel { max-height: 92vh; overflow-y: auto; }
+
+/* v2.6 hiding & traps */
+#hidebadge { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); background: rgba(40, 110, 60, .75); padding: 6px 14px; border-radius: 12px; font-size: .95em; text-shadow: none; pointer-events: none; }
+#yarnedge { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 90px 30px rgba(230, 90, 180, .45); border: 6px dashed rgba(255, 140, 210, .5); }
+body.touch-mode #hidebadge { top: 46px; font-size: .8em; }
+.maps.wx-cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.wx-cards .mapcard { min-width: 0; padding: 8px 6px; }
+.wx-cards .mapcard .small { display: none; }
+@media (max-width: 700px) { .maps.wx-cards { grid-template-columns: repeat(3, 1fr); } }

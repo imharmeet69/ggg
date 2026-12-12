@@ -16,7 +16,7 @@ export const PLAYER = {
 };
 
 // Shown in the menu and in /api/version, so you can see which version a server runs.
-export const GAME_VERSION = '2.5.0';
+export const GAME_VERSION = '2.6.0';
 
 // Respawn mode: every cat has a few lives. Most soaks at the end = Cat King.
 export const LIVES = 5;
@@ -161,3 +161,32 @@ export const BOT_DIFFICULTY = {
   normal: { aimError: 0.05, reaction: 0.5, sight: 60, fireMul: 1.25 },
   hard: { aimError: 0.025, reaction: 0.28, sight: 75, fireMul: 1.0 },
 };
+
+// ---------- Weather (the lobby host picks one, or Random) ----------
+export const WEATHER = {
+  clear: { name: 'Sunny', emoji: '☀️', desc: 'Clear skies.' },
+  rain: { name: 'Rain', emoji: '🌧️', desc: 'Rain slowly refills every water gun.' },
+  fog: { name: 'Fog', emoji: '🌫️', desc: "Thick fog: you can't see far." },
+  night: { name: 'Night', emoji: '🌙', desc: 'Dark, with glowing water and fireflies.' },
+};
+export const WEATHER_IDS = Object.keys(WEATHER);
+export const RAIN_REFILL_EVERY = 2; // seconds per +1 water in the gun you hold
+
+// ---------- Hiding spots ----------
+export const HIDE = {
+  revealTime: 2,      // shooting or getting hit shows you for this long
+  seeDist: 6,         // hidden cats are still seen from this close
+  bushQuiet: 1.5,     // seconds without shooting before a bush hides you
+  perchHeight: 3.6,   // how high you sit in a tree (times the tree's size)
+  boxSpeed: 0.6,      // move speed inside a cardboard box
+  boxReach: 2.0,      // how close you must be to climb into a box
+  treeReach: 1.6,     // how close to a trunk you must be to climb it
+};
+
+// ---------- Cat traps ----------
+export const TRAPS = {
+  yarn: { name: 'Yarn ball', emoji: '🧶', count: 10, slowMul: 0.5, time: 3 },
+  hair: { name: 'Hairball', emoji: '🤢', count: 8, slipSpeed: 6, time: 0.8 },
+};
+export const TRAP_RESPAWN = 25; // seconds until a used trap appears somewhere else
+export const TRAP_RADIUS = 0.9;

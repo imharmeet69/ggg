@@ -1,8 +1,9 @@
 // In-match client: movement, shooting, rendering other cats, HUD.
 import * as THREE from './three.module.js';
-import { BREEDS, WEAPONS, WEAPON_IDS, ITEMS, PLAYER, RARITY_COLORS, TREAT_IDS } from './config.js';
+import { BREEDS, WEAPONS, WEAPON_IDS, ITEMS, PLAYER, RARITY_COLORS, TREAT_IDS, WEATHER, HIDE, TRAPS } from './config.js';
 import { makeCat, animateCat, makeGun, makeLootMesh, toon } from './models.js';
-import { sfx } from './audio.js';
+import { sfx, startAmbient, stopAmbient } from './audio.js';
+import { MatchProps, makeBoxMesh } from './extras.js';
 import { $, el, clear, show } from './dom.js';
 import { settings, applyCrosshair, buildSettings } from './settings.js';
 import { TouchControls, getControlMode, goFullscreenLandscape } from './touch.js';
@@ -54,6 +55,15 @@ export class Game {
     for (const p of init.players) if (p.id !== this.myId) this.addRemote(p);
     for (const l of init.loot) this.addLoot(l);
 
+    // weather, cardboard boxes and cat traps
+    this.weather = WEATHER[init.weather] ? init.weather : 'clear';
+    ctx.env.setWeather?.(this.weather);
+    startAmbient(this.weather);
+    this.props = new MatchProps(scene, this.W, init);
+    this.perch = null;          // the tree we're sitting in
+    this.slowUntil = 0; this.slipUntil = 0; this.slipDir = [0, 0];
+    this.interactKind = null; this.interactText = '';
+
     // shared geometries for water blobs
     this.dropGeo = new THREE.SphereGeometry(1, 8, 6);
     this.dropMat = toon(0x5fd0ff, { transparent: true, opacity: 0.9 });
@@ -75,7 +85,8 @@ export class Game {
     this.setupHud();
     this.bindInput();
     if (this.touchMode) this.touch = new TouchControls(this, $('#game'));
-    this.centerMsg(`${this.W.def.emoji} ${this.W.name} — ${this.maxLives} lives each. Most soaks = 👑 Cat King!`, 4000);
+    const wx = WEATHER[this.weather];
+    this.centerMsg(`${this.W.def.emoji} ${this.W.name} · ${wx.emoji} ${wx.name} — ${this.maxLives} lives each. Most soaks = 👑 Cat King!`, 4000);
     this.lastFrame = performance.now();
     this.raf = requestAnimationFrame(() => this.frame());
   }
@@ -146,6 +157,7 @@ export class Game {
       hit: $('#hitmarker'), dmgdir: $('#dmgdir'), edgeL: $('#hurtedge-l'), edgeR: $('#hurtedge-r'), edgeB: $('#hurtedge-b'), floaters: $('#floaters'), scope: $('#scope'), cross: $('#crosshair'),
       watertint: $('#watertint'), stormtint: $('#stormtint'), minimap: $('#minimap'), bigmap: $('#bigmap'),
       pause: $('#pause'), death: $('#deathscreen'), end: $('#endscreen'), click: $('#clicktoplay'),
+      hide: $('#hidebadge'), yarn: $('#yarnedge'),
       lives: $('#lives'), king: $('#king'), mtime: $('#matchtime'), respawn: $('#respawnbar'),
     };
     show(this.hud.respawn, false);
@@ -260,7 +272,7 @@ export class Game {
     if (this.dead) { if (e.code === 'Space') this.cycleSpectate(); return; }
     switch (e.code) {
       case 'KeyR': this.send({ t: 'reload' }); break;
-      case 'KeyE': if (this.nearWeapon) this.send({ t: 'pick', id: this.nearWeapon.id }); break;
+      case 'KeyE': this.interact(); break;
       case 'KeyG': this.send({ t: 'drop' }); break;
       case 'Digit1': this.switchSlot(0); break;
       case 'Digit2': this.switchSlot(1); break;
@@ -292,6 +304,62 @@ export class Game {
     return w && WEAPONS[w.type].scope ? 0.3 : 0.75;
   }
 
+  // ---------- hiding spots & traps ----------
+  /** E / ✋ button: pick up a gun, get in or out of a box, climb a tree or jump down. */
+  interact() {
+    if (this.dead || this.paused) return;
+    switch (this.interactKind) {
+      case 'weapon': this.send({ t: 'pick', id: this.nearWeapon.id }); break;
+      case 'box': case 'unbox': this.send({ t: 'box' }); sfx.click(); break;
+      case 'climb': this.climb(this.interactTree); break;
+      case 'down': this.leavePerch(true); break;
+      default: break;
+    }
+  }
+  climb(tree) {
+    if (!tree) return;
+    const dx = this.pos.x - tree.x, dz = this.pos.z - tree.z, d = Math.hypot(dx, dz) || 1;
+    const R = tree.r + 0.55;
+    this.pos.x = tree.x + (dx / d) * R; this.pos.z = tree.z + (dz / d) * R;
+    const g = this.W.groundY(this.pos.x, this.pos.z);
+    this.perch = { tree, y: Math.min(g + 5.5, tree.y0 + 1 + HIDE.perchHeight * (tree.scale || 1)) };
+    this.pos.y = this.perch.y; this.vy = 0;
+    sfx.pickup();
+    this.centerMsg('🌳 Up in the tree! You are hidden in the leaves. Jump to get down.', 2200);
+  }
+  leavePerch(jump) {
+    if (!this.perch) return;
+    this.perch = null;
+    this.vy = jump ? PLAYER.jumpVel * 0.5 : 0; this.onGround = false;
+  }
+  onTrapped(m) {
+    if (m.id !== this.myId) {
+      if (Math.hypot(m.x - this.pos.x, m.z - this.pos.z) < 25) sfx.splash(0.25);
+      return;
+    }
+    if (m.kind === 'yarn') {
+      this.slowUntil = performance.now() + TRAPS.yarn.time * 1000;
+      this.centerMsg('🧶 Tangled in yarn! You are slow for a moment.', 1800);
+      sfx.hurt();
+    } else {
+      this.slipUntil = performance.now() + TRAPS.hair.time * 1000;
+      this.slipDir = [-Math.sin(this.yaw), -Math.cos(this.yaw)];
+      this.centerMsg('🤢 Eww! Slipped on a hairball!', 1500);
+      sfx.meow(1.5, 0.8);
+    }
+  }
+  /** Works out what E / ✋ would do right now (shown as a prompt and on the touch button). */
+  updateInteract() {
+    this.interactKind = null; this.interactText = ''; this.interactTree = null;
+    if (this.dead) return;
+    if (this.me.box) { this.interactKind = 'unbox'; this.interactText = '📦 Get out of the box'; return; }
+    if (this.perch) { this.interactKind = 'down'; this.interactText = '🌳 Jump down'; return; }
+    if (this.nearWeapon) { this.interactKind = 'weapon'; this.interactText = `Pick up ${WEAPONS[this.nearWeapon.type].name}`; return; }
+    if (this.onGround && this.props.freeBoxNear(this.pos.x, this.pos.z, HIDE.boxReach)) { this.interactKind = 'box'; this.interactText = '📦 Hide in the box'; return; }
+    const tree = this.onGround && this.W.treeAt(this.pos.x, this.pos.z, HIDE.treeReach);
+    if (tree) { this.interactKind = 'climb'; this.interactTree = tree; this.interactText = '🌳 Climb the tree'; }
+  }
+
   // ---------- network ----------
   onMessage(m) {
     switch (m.t) {
@@ -306,6 +374,9 @@ export class Game {
       case 'respawn': this.onRespawn(m); break;
       case 'end': this.onEnd(m); break;
       case 'loot': for (const id of m.del) this.removeLoot(id); for (const l of m.add) this.addLoot(l); break;
+      case 'boxes': for (const b of m.b) this.props.setBox(b); break;
+      case 'traps': for (const id of m.del) this.props.removeTrap(id); for (const t of m.add) this.props.addTrap(t); break;
+      case 'trapped': this.onTrapped(m); break;
       case 'corr': this.pos.x = m.x; this.pos.y = m.y; this.pos.z = m.z; this.vy = 0; break;
       case 'pickup': sfx.pickup(); this.centerMsg(`+ ${ITEMS[m.type].name}`, 1000); break;
       case 'toast': this.centerMsg(m.msg, 2000); break;
@@ -462,6 +533,7 @@ export class Game {
 
   onDead(m) {
     this.dead = true;
+    this.perch = null;
     this.me.alive = false;
     this.mouseDown = false;
     this.aiming = false;
@@ -514,6 +586,7 @@ export class Game {
   onRespawn(m) {
     this.dead = false;
     this.spectate = null;
+    this.perch = null; this.slowUntil = 0; this.slipUntil = 0;
     this.lives = m.lives;
     this.me.alive = true;
     this.pos.x = m.x; this.pos.y = m.y; this.pos.z = m.z; this.vy = 0;
@@ -716,6 +789,8 @@ export class Game {
     this.updateRemotes(dt, now);
     this.updateProjectiles(dt);
     this.updateLoot(dt);
+    this.updateInteract();
+    this.props.update(dt, this.camera.position);
     this.updateCamera(dt);
     this.updateZoneVisual();
     this.ctx.env.update(dt, this.camera.position, this.time);
@@ -741,15 +816,24 @@ export class Game {
     if (this.me.boost > 0) speed *= ITEMS.catnip.boostMul;
     if (this.me.using) speed *= 0.5;
     if (this.aiming) speed *= 0.7;
+    if (this.me.box) speed *= HIDE.boxSpeed;
+    const nowMs = performance.now();
+    if (this.slowUntil > nowMs) speed *= TRAPS.yarn.slowMul;
     speed *= analog;
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     let mx = -sy * fwd + cy * str, mz = -cy * fwd - sy * str;
+    if (this.slipUntil > nowMs) { mx = this.slipDir[0]; mz = this.slipDir[1]; speed = TRAPS.hair.slipSpeed; } // sliding, no control
+    if (this.perch) { // sitting in a tree: you can look around and shoot, but not walk
+      mx = 0; mz = 0;
+      if (k.Space && !this.paused) { this.leavePerch(true); }
+      else { this.pos.y = this.perch.y; this.vy = 0; this.movingNow = false; this.onGround = false; return; }
+    }
     const l = Math.hypot(mx, mz);
     this.movingNow = l > 0;
     if (l > 0) { mx /= l; mz /= l; }
     this.pos.x += mx * speed * dt;
     this.pos.z += mz * speed * dt;
-    if ((k.Space) && this.onGround && !this.paused) { this.vy = water ? PLAYER.jumpVel * 0.7 : PLAYER.jumpVel; this.onGround = false; }
+    if ((k.Space) && this.onGround && !this.paused && !this.me.box) { this.vy = water ? PLAYER.jumpVel * 0.7 : PLAYER.jumpVel; this.onGround = false; }
     this.vy -= PLAYER.gravity * dt;
     this.pos.y += this.vy * dt;
     this.W.resolveCollision(this.pos, PLAYER.radius * this.scale * 0.8);
@@ -791,11 +875,19 @@ export class Game {
       r.cat.position.set(st.x, st.y, st.z);
       r.cat.rotation.y = st.yaw;
       if (r.alive && r.respawnHide > 0) { r.respawnHide -= dt; r.cat.visible = false; r.tag.visible = false; continue; }
+      // In a box: everyone sees a cardboard box (that sometimes walks around…)
+      const boxed = r.alive && !!(r.flags & 128);
+      if (boxed && !r.boxMesh) { r.boxMesh = makeBoxMesh(); this.dyn.add(r.boxMesh); }
+      if (r.boxMesh) {
+        r.boxMesh.visible = boxed;
+        if (boxed) { r.boxMesh.position.set(st.x, st.y, st.z); r.boxMesh.rotation.y = st.yaw; }
+      }
+      if (boxed) { r.cat.visible = false; r.tag.visible = false; continue; }
       if (r.alive) {
         r.cat.visible = true;
         r.cat.userData.rig.rotation.z = 0;
         animateCat(r.cat, dt, moved > 0.005 || !!(r.flags & 2), 1, { pitch: st.pitch, using: !!(r.flags & 4) });
-        r.tag.visible = Math.hypot(st.x - this.camera.position.x, st.z - this.camera.position.z) < 45;
+        r.tag.visible = !(r.flags & 64) && Math.hypot(st.x - this.camera.position.x, st.z - this.camera.position.z) < 45; // no name tag while hidden
       } else if (r.deadT > 0) {
         r.deadT += dt;
         r.tag.visible = false;
@@ -931,13 +1023,15 @@ export class Game {
       h.zone.textContent = txt + (outside && !this.dead ? '  ⚠️ YOU ARE IN THE STORM' : '');
       h.zone.classList.toggle('warn', outside && !this.dead);
     }
-    h.poi.textContent = `📍 ${this.W.poiNameAt(this.pos.x, this.pos.z)}`;
+    h.poi.textContent = `📍 ${this.W.poiNameAt(this.pos.x, this.pos.z)} · ${WEATHER[this.weather].emoji}`;
     // prompts
     let prompt = '';
     if (!this.dead) {
       if (this.nearWeapon) {
         const def = WEAPONS[this.nearWeapon.type];
         prompt = `[E] Pick up ${def.name} (${this.nearWeapon.tank}/${def.tank})`;
+      } else if (this.interactKind) {
+        prompt = `[E] ${this.interactText}`;
       } else if (this.inWater) {
         const w = this.me.slots[this.me.slot];
         prompt = w && w.tank < WEAPONS[w.type].tank ? '💧 In the river! Press [R] to fill your water gun' : this.me.reserve < this.me.maxReserve ? '💧 Refilling your water reserve…' : '💧 All full of water!';
@@ -948,6 +1042,10 @@ export class Game {
     }
     if (this.touchMode) prompt = prompt.replace('[E] ', '✋ ').replace('Press [R]', 'Tap R 💧').replace('press [R]', 'tap R 💧');
     h.prompt.textContent = prompt;
+    // hiding badge
+    const hideTxt = this.dead ? '' : this.me.box ? '📦 In a box — shooting pops you out' : this.perch && this.me.hidden ? '🌳 Hidden in the tree' : this.me.hidden ? '🌿 Hidden in a bush' : '';
+    if (h.hide.textContent !== hideTxt) { h.hide.textContent = hideTxt; show(h.hide, !!hideTxt); }
+    show(h.yarn, this.slowUntil > performance.now());
     h.prompt.classList.toggle('hidden', !prompt);
     // progress bar for reload / eating
     const prog = this.me.reloading || this.me.using;
@@ -1046,6 +1144,9 @@ export class Game {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    stopAmbient();
+    this.props?.dispose();
+    this.ctx.env.setWeather?.('clear');
     for (const mk of this.hurtMarks) mk.el.remove();
     this.hurtMarks = [];
     for (const e of [this.hud.edgeL, this.hud.edgeR, this.hud.edgeB]) e.style.opacity = 0;

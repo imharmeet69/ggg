@@ -1,4 +1,4 @@
-# 🐾💦 Cat Royale v2.1
+# 🐾💦 Cat Royale v2.6
 
 An online, cartoon-style first-person **battle royale** where the players are **cats** and the weapons are **water guns**.
 10 cats drop into a forest, and the last dry cat wins. It's solo only: everyone fights everyone, friends included.
@@ -22,6 +22,9 @@ An online, cartoon-style first-person **battle royale** where the players are **
 - **Water:** guns get filled at **rivers**. Stand in the water and press **R** to fill up for free, and your reserve tops up on its own. **Water bottles** found as loot let you carry spare water.
 - **Healing treats:** 🐟 Fish Treat (+20), 🥫 Tuna Can (+50), 🍪 Catnip Cookie (+30 and a speed boost).
 - **🎛️ Settings:** crosshair style (circle, dot, cross, T), colour and size with a live preview; field of view (60–100°); mouse and touch sensitivity; graphics quality Auto / High / **Low** for old phones (no shadows, shorter view, fewer details); sound and music volume. Saved on your device, and also in the pause menu during a match.
+- **🌦️ Weather & day/night:** ☀️ Sunny, 🌧️ Rain (slowly refills the gun you're holding, everywhere), 🌫️ Fog (you and the bots can't see far) and 🌙 Night (dark, glowing water, fireflies and crickets). The private-lobby host picks the weather, or Random. Quick Play is random.
+- **🌿 Hiding spots:** stand still inside a bush to hide (far-away cats don't even get your position from the server). Press **E** next to a tree to **climb** it and hide in the leaves, and Space to jump down. Press **E** next to a 📦 **cardboard box** to get in: you move slowly, everyone just sees a box, and shooting pops you out. Getting soaked or shooting reveals you for 2 s.
+- **🧶 Cat traps:** yarn balls tangle you (half speed for 3 s) and hairballs make you slip and slide. Used traps come back somewhere else after 25 s. Some bots notice traps and walk around them.
 - **Cat voices & menu music:** every breed has its own meow (the Maine Coon is deep, the Sphynx squeaky, the Black Cat growly…). You hear it when you pick your cat, soak someone or respawn, and nearby cats meow too. A cheerful chiptune plays in the menu (turn it off in Settings).
 - **Bot level in Quick Play:** pick 😺 Easy, 😼 Normal or 😾 Hard above the Quick Play button (remembered on your device). You're matched with players who picked the same level. In private lobbies the host picks it.
 - **Private lobby Ready check & Kick:** players press ✅ I'm ready!, the match can only start once everyone is ready, and the host can kick anyone (they can't rejoin unless re-invited).
@@ -50,7 +53,7 @@ An online, cartoon-style first-person **battle royale** where the players are **
 | Space | Jump |
 | Mouse | Aim · Left click to squirt · Right click to zoom (scope on the sniper) |
 | R | Reload (free in a river) |
-| E | Pick up a gun |
+| E | Pick up a gun · get in/out of a box · climb a tree (or jump down) |
 | 1 / 2 or wheel | Switch gun |
 | 3 / 4 / 5 | Eat Fish / Tuna / Catnip treat |
 | G | Drop current gun |
@@ -70,7 +73,7 @@ The game detects phones and tablets automatically and shows on-screen controls. 
 | 🎯 | Zoom / sniper scope (toggle) |
 | ⤒ | Jump |
 | R 💧 | Reload (free in a river) |
-| ✋ Pick up | Appears when you stand next to a gun |
+| ✋ / 📦 / 🌳 | Appears next to a gun (pick up), a cardboard box (hide) or a tree (climb, then tap again to jump down) |
 | 🔄 or tap a gun slot at the top | Switch gun |
 | 🐟 🥫 🍪 | Eat a treat |
 | 🗺️ / ⏸ | Full map / pause (touch sensitivity slider is in pause) |
@@ -183,6 +186,7 @@ Every file is in one folder, except the app icons, which are in the `icons/` fol
 | `index.html`, `style.css`, `app.js`, `game.js`, `touch.js`, `models.js`, `scene.js`, `audio.js`, `dom.js`, `pow.js` | Browser game (`pow.js` = sign-up puzzle) |
 | `icons/icon-192.png`, `icons/icon-512.png`, `icons/maskable-192.png`, `icons/maskable-512.png` | App icons (browser tab, home screen, Android app). The *maskable* ones fill the whole square, for Android's round and squircle icon shapes |
 | `settings.js` | Player settings (crosshair, FOV, sensitivity, graphics, sound) |
+| `extras.js` | Cardboard boxes and cat traps (yarn balls, hairballs) drawn in the match |
 | `manifest.json`, `sw.js`, `sw-register.js` | Make the game an installable app (PWA): the app's name, icons, screenshots and colours, plus a service worker so PWABuilder can build the Android APK |
 | `icons/screenshot-*.png` | Screenshots shown in the app-install dialog and by PWABuilder |
 | `setup-oracle.sh` | One-command server install for Oracle Cloud / Ubuntu |

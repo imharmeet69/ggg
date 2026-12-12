@@ -1,5 +1,5 @@
 // Simple but scrappy bot AI for filling empty seats.
-import { BREEDS, WEAPONS, ITEMS, PLAYER } from './config.js';
+import { BREEDS, WEAPONS, ITEMS, PLAYER, HIDE, TRAPS } from './config.js';
 
 const WEAPON_RANK = { pistol: 1, shotgun: 2, rifle: 3, sniper: 3, balloon: 4 };
 const PREF_DIST = { pistol: 14, rifle: 18, shotgun: 7, sniper: 38, balloon: 20 };
@@ -8,6 +8,7 @@ export function initBot(p, m) {
   p.bot = {
     think: m.rnd() * 0.5, goal: null, mode: 'wander', target: null, threat: null, lastSeen: null,
     strafeDir: 1, strafeT: 0, reactT: 0, stuckT: 0, lastX: p.x, lastZ: p.z, detour: 0, detourDir: [0, 0], lootId: 0,
+    trapSense: m.rnd() < 0.55, // only some bots watch where they step
   };
 }
 
@@ -38,6 +39,9 @@ function think(p, m) {
     let range = bd;
     if (m.time < 22 && q.id !== b.threat) continue; // settle in and loot first
     if (q.id === b.threat && m.players.get(q.id)?.alive) range = Math.max(bd, d.sight * 1.4);
+    // Hidden cats (bush, tree) can't be seen unless very close. A box is only suspicious when it moves.
+    if (q.hidden && !q.box && dd > HIDE.seeDist && q.id !== b.threat) continue;
+    if (q.box && dd > HIDE.seeDist && !(q.moving && dd < 14)) continue;
     if (dd < range && (dd < 6 || canSee(m, p, q))) { best = q; bd = Math.min(bd, dd); }
   }
   if (best) {
@@ -150,13 +154,29 @@ export function botUpdate(p, m, dt) {
     }
   }
   if (b.detour > 0) { b.detour -= dt; mx = b.detourDir[0]; mz = b.detourDir[1]; }
+  // walk around cat traps that are just ahead
+  if ((mx || mz) && m.traps && b.trapSense) {
+    for (const t of m.traps.values()) {
+      const tx = t.x - p.x, tz = t.z - p.z;
+      const d = Math.hypot(tx, tz);
+      if (d > 3 || d < 0.01) continue;
+      const ahead = (tx * mx + tz * mz) / (d * (Math.hypot(mx, mz) || 1));
+      if (ahead > 0.3) { mx -= (tx / d) * 1.4; mz -= (tz / d) * 1.4; }
+    }
+  }
   const ml = Math.hypot(mx, mz);
   if (ml > 0) { mx /= ml; mz /= ml; }
 
   const br = BREEDS[p.breed];
   const water = m.W.inWater(p.x, p.z);
   const speed = PLAYER.baseSpeed * br.speed * (sprint && !p.using ? PLAYER.sprintMul : 1) * (water ? PLAYER.waterSpeedMul : 1) *
-    (p.boostUntil > m.time ? ITEMS.catnip.boostMul : 1) * (p.using ? 0.5 : 1);
+    (p.boostUntil > m.time ? ITEMS.catnip.boostMul : 1) * (p.using ? 0.5 : 1) * (p.slowUntil > m.time ? TRAPS.yarn.slowMul : 1);
+  if (p.slipUntil > m.time) { // slipped on a hairball: slide forward, no control
+    const pos = { x: p.x + Math.sin(p.yaw) * -TRAPS.hair.slipSpeed * dt, y: p.y, z: p.z + Math.cos(p.yaw) * -TRAPS.hair.slipSpeed * dt };
+    m.W.resolveCollision(pos, PLAYER.radius * br.scale * 0.8);
+    p.x = pos.x; p.z = pos.z; p.y = m.W.groundY(p.x, p.z); p.moving = true;
+    return;
+  }
   if (ml > 0) {
     const pos = { x: p.x + mx * speed * dt, y: p.y, z: p.z + mz * speed * dt };
     m.W.resolveCollision(pos, PLAYER.radius * br.scale * 0.8);

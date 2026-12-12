@@ -62,7 +62,7 @@ export class TouchControls {
     this.aimBtn = btn('aim', '🎯', () => { game.aiming = !game.aiming; });
     this.jumpBtn = btn('jump', '⤒', () => { game.keys.Space = true; }, () => { game.keys.Space = false; });
     this.reloadBtn = btn('reload', 'R 💧', () => game.send({ t: 'reload' }));
-    this.pickBtn = btn('pick', '✋ Pick up', () => { if (game.nearWeapon) game.send({ t: 'pick', id: game.nearWeapon.id }); });
+    this.pickBtn = btn('pick', '✋ Pick up', () => game.interact()); // context button: pick up / box / climb
     this.swapBtn = btn('swap', '🔄', () => game.switchSlot(game.me.slot === 0 ? 1 : 0));
     this.treatBtns = {
       fish: btn('treat', '🐟', () => game.useTreat('fish')),
@@ -139,7 +139,10 @@ export class TouchControls {
     const g = this.game;
     const dead = g.dead || g.ended;
     this.root.classList.toggle('dead', dead);
-    this.pickBtn.classList.toggle('hidden', !g.nearWeapon || dead);
+    this.pickBtn.classList.toggle('hidden', !g.interactKind || dead);
+    const lbl = g.interactKind === 'weapon' ? '✋ Pick up' : g.interactKind === 'box' ? '📦 Hide' : g.interactKind === 'unbox' ? '📦 Get out'
+      : g.interactKind === 'climb' ? '🌳 Climb' : g.interactKind === 'down' ? '🌳 Down' : '';
+    if (lbl && this.pickBtn.firstChild?.nodeValue !== lbl) this.pickBtn.textContent = lbl;
     this.aimBtn.classList.toggle('on', g.aiming);
     for (const k of ['fish', 'tuna', 'catnip']) {
       const n = g.me.treats[k] || 0;

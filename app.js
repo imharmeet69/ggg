@@ -1,6 +1,6 @@
 // Menus, login, friends, lobbies and the WebSocket connection.
 import * as THREE from './three.module.js';
-import { BREEDS, BREED_IDS, MAX_PLAYERS, GAME_VERSION } from './config.js';
+import { BREEDS, BREED_IDS, MAX_PLAYERS, GAME_VERSION, WEATHER, WEATHER_IDS } from './config.js';
 import { makeCat, animateCat, makeGun } from './models.js';
 import { buildWorld, renderMinimap } from './scene.js';
 import { Game } from './game.js';
@@ -305,9 +305,20 @@ function renderLobby() {
       }, el('span', { class: 'mapemoji', text: mp.emoji }), el('b', { text: mp.name }), el('span', { class: 'muted small', text: mp.desc })));
     }
     lob.append(el('h3', { text: isHost ? 'Choose a map' : 'Map' }), maps);
+    // Weather choice (some maps force their own, e.g. the Haunted House is always night)
+    const wx = el('div', { class: 'maps wx-cards' });
+    const wchoices = [{ id: 'random', emoji: '🎲', name: 'Random', desc: 'Surprise me!' }, ...WEATHER_IDS.map((id) => ({ id, ...WEATHER[id] }))];
+    const cur = l.weather || 'random';
+    for (const w of wchoices) {
+      wx.append(el('button', {
+        type: 'button', class: `mapcard wx-${w.id} ${cur === w.id ? 'sel' : ''}`, disabled: !isHost && cur !== w.id,
+        title: w.desc || '', onclick: () => { if (isHost && cur !== w.id) { sfx.click(); send({ t: 'lobby.weather', weather: w.id }); } },
+      }, el('span', { class: 'mapemoji', text: w.emoji }), el('b', { text: w.name }), el('span', { class: 'muted small', text: w.desc || '' })));
+    }
+    lob.append(el('h3', { text: isHost ? 'Choose the weather' : 'Weather' }), wx);
   } else {
     const lvl = { easy: '😺 Easy', normal: '😼 Normal', hard: '😾 Hard' }[l.difficulty] || l.difficulty;
-    lob.append(el('p', { class: 'muted', text: `🎲 Map: random · 🤖 Bots: ${lvl}` }));
+    lob.append(el('p', { class: 'muted', text: `🎲 Map: random · 🌦️ Weather: random · 🤖 Bots: ${lvl}` }));
   }
   const slots = el('div', { class: 'slots' });
   for (let i = 0; i < MAX_PLAYERS; i++) {

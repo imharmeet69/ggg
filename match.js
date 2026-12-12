@@ -1,6 +1,7 @@
 import {
   BREEDS, BREED_IDS, WEAPONS, WEAPON_IDS, ITEMS, TREAT_IDS, PLAYER, MAX_PLAYERS,
   zonePlan, BOT_NAMES, BOT_DIFFICULTY, LIVES, respawnDelay, SPAWN_SHIELD, MATCH_TIME,
+  WEATHER_IDS, RAIN_REFILL_EVERY, HIDE, TRAPS, TRAP_RESPAWN, TRAP_RADIUS,
 } from './config.js';
 import { getWorld, mulberry32, MAPS, MAP_IDS, WATER_LEVEL } from './world.js';
 import { q } from './db.js';
@@ -12,13 +13,23 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const fin = (n) => typeof n === 'number' && Number.isFinite(n);
 
 export class Match {
-  constructor({ humans, difficulty, map, onEnd }) {
+  constructor({ humans, difficulty, map, weather, onEnd }) {
     this.mapId = Object.hasOwn(MAPS, map) ? map : MAP_IDS[Math.floor(Math.random() * MAP_IDS.length)];
     this.W = getWorld(this.mapId);
     this.zonePlan = zonePlan(this.W.MAP_HALF);
     this.onEnd = onEnd;
     this.difficulty = BOT_DIFFICULTY[difficulty] ? difficulty : 'normal';
-    this.diff = BOT_DIFFICULTY[this.difficulty];
+    this.diff = { ...BOT_DIFFICULTY[this.difficulty] };
+    // Weather: the host's choice if this map allows it, otherwise random (sunny most often).
+    const allowed = this.W.def.weathers || WEATHER_IDS;
+    if (allowed.includes(weather)) this.weather = weather;
+    else {
+      const pool = allowed.flatMap((w) => (w === 'clear' ? [w, w, w] : [w]));
+      this.weather = pool[Math.floor(Math.random() * pool.length)];
+    }
+    if (this.weather === 'fog') this.diff.sight = Math.min(this.diff.sight, 30);
+    if (this.weather === 'night') this.diff.sight *= 0.7;
+    this.rainT = 0;
     this.players = new Map();
     this.projectiles = [];
     this.loot = new Map();
@@ -38,6 +49,13 @@ export class Match {
       this.addPlayer(id++, `${names.pop()} 🤖`, breed, true, null, spawns.pop());
     }
     this.spawnLoot();
+    // Cardboard boxes (cats can climb in and carry them around)
+    this.boxes = new Map();
+    this.W.BOXES.forEach((b, i) => this.boxes.set(i + 1, { id: i + 1, x: r2(b.x), z: r2(b.z), rot: r2(b.rot), occ: 0 }));
+    this.boxChanges = [];
+    // Cat traps
+    this.traps = new Map(); this.nextTrapId = 1; this.trapAdds = []; this.trapDels = []; this.trapQueue = [];
+    for (const kind of Object.keys(TRAPS)) for (let i = 0; i < TRAPS[kind].count; i++) this.placeTrap(kind, true);
     const R0 = this.zonePlan.start;
     this.zone = { cx: 0, cz: 0, r: R0, fcx: 0, fcz: 0, fr: R0, tcx: 0, tcz: 0, tr: R0, phase: -1, stage: 'wait', t0: GRACE, dps: 0.5 };
     this.nextZonePhase();
@@ -56,6 +74,7 @@ export class Match {
       kills: 0, deaths: 0, lives: LIVES, respawnAt: 0, shieldUntil: 0, outAt: 0,
       place: 0, moveBudget: 3, moving: false, sprint: false,
       dirty: true, lastHurtBy: null,
+      lastShot: -10, revealUntil: 0, hidden: false, box: 0, slowUntil: 0, slipUntil: 0,
     };
     if (isBot) initBot(p, this);
     this.players.set(id, p);
@@ -120,6 +139,72 @@ export class Match {
     }
   }
 
+  // ---------- cat traps ----------
+  trapSpot() {
+    for (let i = 0; i < 60; i++) {
+      const H = this.W.PLAY_HALF - 6;
+      const x = (this.rnd() * 2 - 1) * H, z = (this.rnd() * 2 - 1) * H;
+      if (this.W.waterDistAt(x, z) < 1.5) continue;
+      if (this.W.obstaclesNear(x, z, 1.5).some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 1)) continue;
+      let ok = true;
+      for (const p of this.players.values()) if (Math.hypot(p.x - x, p.z - z) < 10) { ok = false; break; }
+      for (const t of this.traps.values()) if (Math.hypot(t.x - x, t.z - z) < 8) { ok = false; break; }
+      if (ok) return [x, z];
+    }
+    return null;
+  }
+  placeTrap(kind, initial = false) {
+    const at = this.trapSpot();
+    if (!at) { if (!initial) this.trapQueue.push({ kind, at: this.time + 5 }); return; } // try again soon
+    const t = { id: this.nextTrapId++, kind, x: r2(at[0]), z: r2(at[1]), y: r2(this.W.groundY(at[0], at[1])) };
+    this.traps.set(t.id, t);
+    if (!initial) this.trapAdds.push(t);
+  }
+  checkTraps(p) {
+    if (p.box || p.y > this.W.groundY(p.x, p.z) + 0.6) return; // in a box, or jumping/perched
+    for (const t of this.traps.values()) {
+      if (Math.abs(t.x - p.x) > TRAP_RADIUS || Math.abs(t.z - p.z) > TRAP_RADIUS) continue;
+      if (Math.hypot(t.x - p.x, t.z - p.z) > TRAP_RADIUS) continue;
+      this.traps.delete(t.id); this.trapDels.push(t.id);
+      this.trapQueue.push({ kind: t.kind, at: this.time + TRAP_RESPAWN });
+      if (t.kind === 'yarn') p.slowUntil = this.time + TRAPS.yarn.time;
+      else { p.slipUntil = this.time + TRAPS.hair.time; p.moveBudget += TRAPS.hair.slipSpeed * TRAPS.hair.time + 1; }
+      this.broadcast({ t: 'trapped', id: p.id, kind: t.kind, x: t.x, z: t.z });
+      return;
+    }
+  }
+
+  // ---------- hiding spots ----------
+  /** Hidden in a bush (after not shooting for a moment) or sitting up in a tree. */
+  isHidden(p) {
+    if (!p.alive || p.revealUntil > this.time) return false;
+    if (p.box) return true;
+    const g = this.W.groundY(p.x, p.z);
+    if (p.y > g + 2.2 && this.W.treeAt(p.x, p.z, HIDE.treeReach + 0.6)) return true;
+    return this.time - p.lastShot > HIDE.bushQuiet && p.y < g + 1.2 && !!this.W.bushAt(p.x, p.z);
+  }
+  reveal(p) { p.revealUntil = this.time + HIDE.revealTime; if (p.box) this.leaveBox(p); }
+  toggleBox(p) {
+    if (!p.alive) return;
+    if (p.box) return this.leaveBox(p);
+    let best = null, bd = HIDE.boxReach;
+    for (const b of this.boxes.values()) {
+      if (b.occ) continue;
+      const d = Math.hypot(b.x - p.x, b.z - p.z);
+      if (d < bd) { bd = d; best = b; }
+    }
+    if (!best) return;
+    best.occ = p.id; p.box = best.id; p.reloading = null; p.using = null; p.dirty = true;
+    this.boxChanges.push({ ...best });
+  }
+  leaveBox(p) {
+    const b = this.boxes.get(p.box);
+    p.box = 0; p.dirty = true;
+    if (!b) return;
+    b.occ = 0; b.x = r2(p.x); b.z = r2(p.z); b.rot = r2(p.yaw);
+    this.boxChanges.push({ ...b });
+  }
+
   // ---------- lifecycle ----------
   start() {
     const players = [...this.players.values()].map((p) => ({ id: p.id, name: p.name, breed: p.breed, isBot: p.isBot }));
@@ -128,6 +213,7 @@ export class Match {
       p.client.send({
         t: 'init', you: p.id, players, difficulty: this.difficulty, map: this.mapId,
         loot: [...this.loot.values()], grace: GRACE, lives: LIVES, matchTime: MATCH_TIME,
+        weather: this.weather, boxes: [...this.boxes.values()], traps: [...this.traps.values()],
         spawn: [p.x, p.y, p.z, p.yaw],
       });
     }
@@ -176,7 +262,8 @@ export class Match {
   // ---------- helpers ----------
   maxSpeed(p) {
     const b = BREEDS[p.breed];
-    return PLAYER.baseSpeed * b.speed * PLAYER.sprintMul * (p.boostUntil > this.time ? ITEMS.catnip.boostMul : 1);
+    return PLAYER.baseSpeed * b.speed * PLAYER.sprintMul * (p.boostUntil > this.time ? ITEMS.catnip.boostMul : 1)
+      * (p.box ? HIDE.boxSpeed : 1) * (p.slowUntil > this.time ? TRAPS.yarn.slowMul : 1);
   }
   weapon(p) { return p.slots[p.slot]; }
   aliveCount() { let n = 0; for (const p of this.players.values()) if (p.alive) n++; return n; }
@@ -218,6 +305,7 @@ export class Match {
     p.reserve = PLAYER.startReserve; p.treats = { fish: 1, tuna: 0, catnip: 0 };
     p.using = null; p.reloading = null; p.boostUntil = 0; p.zoneAcc = 0;
     p.moveBudget = 3; p.lastHurtBy = null;
+    p.slowUntil = 0; p.slipUntil = 0; p.box = 0; p.revealUntil = 0;
     p.shieldUntil = this.time + SPAWN_SHIELD;
     if (p.isBot) initBot(p, this);
     this.send(p, { t: 'respawn', x: r2(p.x), y: r2(p.y), z: r2(p.z), yaw: r2(p.yaw), lives: p.lives, shield: SPAWN_SHIELD });
@@ -234,6 +322,7 @@ export class Match {
       case 'reload': return this.startReload(p);
       case 'slot': if ((m.i === 0 || m.i === 1) && p.alive) { p.slot = m.i; p.reloading = null; p.using = null; p.dirty = true; } return;
       case 'pick': return this.onPick(p, Number(m.id));
+      case 'box': return this.toggleBox(p);
       case 'use': return this.startUse(p, m.item);
       case 'drop': return this.onDrop(p);
       default: return;
@@ -269,6 +358,8 @@ export class Match {
     if (!fin(m.yaw) || !fin(m.pitch)) return;
     const w = this.weapon(p);
     if (!w || p.reloading || w.tank <= 0) return;
+    if (p.box) { this.leaveBox(p); } // shooting pops you out of your box
+    p.lastShot = this.time; p.revealUntil = this.time + HIDE.revealTime;
     const def = WEAPONS[w.type];
     if (this.time - p.lastFire < def.interval * 0.85) return;
     p.yaw = m.yaw; p.pitch = Math.max(-1.5, Math.min(1.5, m.pitch));
@@ -398,6 +489,7 @@ export class Match {
     victim.hp -= amount;
     victim.dirty = true;
     victim.using = null;
+    this.reveal(victim); // getting soaked shows where you are
     if (attacker) {
       victim.lastHurtBy = attacker.id;
       this.send(attacker, { t: 'hit', v: victim.id, d: Math.round(amount), h: head, k: victim.hp <= 0, p: at });
@@ -410,7 +502,8 @@ export class Match {
   }
 
   eliminate(v, killer, weapon) {
-    v.alive = false; v.hp = 0; v.dirty = true;
+    if (v.box) this.leaveBox(v); // the box stays where the cat got soaked
+    v.alive = false; v.hp = 0; v.dirty = true; v.hidden = false;
     v.using = null; v.reloading = null;
     v.deaths++; v.lives--;
     if (killer && killer !== v) killer.kills++, killer.dirty = true;
@@ -562,6 +655,9 @@ export class Match {
         if (this.tickN % 6 === 0) p.dirty = true;
       }
       this.autoPickup(p);
+      this.checkTraps(p);
+      const hid = this.isHidden(p);
+      if (hid !== p.hidden) { p.hidden = hid; p.dirty = true; }
       // Bath storm damage
       if (!this.ended && this.time > GRACE && Math.hypot(p.x - z.cx, p.z - z.cz) > z.r) {
         p.zoneAcc = (p.zoneAcc || 0) + dt * Math.max(0.5, z.dps || 0.5);
@@ -572,7 +668,25 @@ export class Match {
       }
     }
     if (!this.ended) this.stepProjectiles(dt);
+    // Rain slowly refills the gun every cat is holding.
+    if (this.weather === 'rain' && !this.ended) {
+      this.rainT += dt;
+      if (this.rainT >= RAIN_REFILL_EVERY) {
+        this.rainT -= RAIN_REFILL_EVERY;
+        for (const p of this.players.values()) {
+          const w = p.alive && p.slots[p.slot];
+          if (w && w.tank < WEAPONS[w.type].tank) { w.tank++; p.dirty = true; }
+        }
+      }
+    }
+    // Used traps come back somewhere else.
+    if (this.trapQueue.length && this.trapQueue[0].at <= this.time) this.placeTrap(this.trapQueue.shift().kind);
     recordPositions(this, dt);
+    if (this.trapAdds.length || this.trapDels.length) {
+      this.broadcast({ t: 'traps', add: this.trapAdds, del: this.trapDels });
+      this.trapAdds = []; this.trapDels = [];
+    }
+    if (this.boxChanges.length) { this.broadcast({ t: 'boxes', b: this.boxChanges }); this.boxChanges = []; }
 
     if (this.lootAdds.length || this.lootDels.length) {
       this.broadcast({ t: 'loot', add: this.lootAdds, del: this.lootDels });
@@ -584,17 +698,29 @@ export class Match {
 
   snapshot() {
     const z = this.zone;
-    const pl = [];
+    const pl = [], hidden = [];
     for (const p of this.players.values()) {
       const w = p.slots[p.slot];
-      const flags = (p.alive ? 1 : 0) | (p.moving ? 2 : 0) | (p.using ? 4 : 0) | (this.W.inWater(p.x, p.z) ? 8 : 0) | (p.reloading ? 16 : 0) | (p.shieldUntil > this.time ? 32 : 0);
-      pl.push([p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch), Math.ceil(p.hp), p.maxHp, flags, w ? WEAPON_IDS.indexOf(w.type) : -1, p.kills, p.lives]);
+      const flags = (p.alive ? 1 : 0) | (p.moving ? 2 : 0) | (p.using ? 4 : 0) | (this.W.inWater(p.x, p.z) ? 8 : 0) | (p.reloading ? 16 : 0)
+        | (p.shieldUntil > this.time ? 32 : 0) | (p.hidden ? 64 : 0) | (p.box ? 128 : 0) | (p.slowUntil > this.time ? 256 : 0);
+      const row = [p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch), Math.ceil(p.hp), p.maxHp, flags, w ? WEAPON_IDS.indexOf(w.type) : -1, p.kills, p.lives];
+      pl.push(row);
+      // Hidden in a bush or a tree: far-away cats are not even told where you are.
+      // (A cat in a box is still sent: everyone sees a box… that sometimes moves.)
+      if (p.hidden && !p.box) hidden.push(p);
     }
-    this.broadcast({
-      t: 's', tm: r2(this.time), pl,
+    const base = {
+      t: 's', tm: r2(this.time),
       z: [r2(z.cx), r2(z.cz), r2(z.r), r2(z.tcx), r2(z.tcz), r2(z.tr), Math.ceil(this.zoneTimeLeft()), z.stage, z.phase],
       left: this.inGameCount(), tl: Math.max(0, Math.ceil(MATCH_TIME - this.time)),
-    });
+    };
+    if (!hidden.length) { this.broadcast({ ...base, pl }); return; }
+    for (const v of this.players.values()) {
+      if (!v.client || !v.connected) continue;
+      const skip = new Set();
+      for (const h of hidden) if (h !== v && Math.hypot(h.x - v.x, h.z - v.z) > HIDE.seeDist) skip.add(h.id);
+      this.send(v, { ...base, pl: skip.size ? pl.filter((r) => !skip.has(r[0])) : pl });
+    }
   }
 
   sendMe(p) {
@@ -605,6 +731,7 @@ export class Match {
       using: p.using ? { item: p.using.item, p: r2(p.using.t / p.using.total), total: p.using.total } : null,
       reloading: p.reloading ? { p: r2(p.reloading.t / p.reloading.total), total: p.reloading.total } : null,
       boost: Math.max(0, r2(p.boostUntil - this.time)),
+      hidden: p.hidden, box: p.box, slow: Math.max(0, r2(p.slowUntil - this.time)),
     });
   }
 }

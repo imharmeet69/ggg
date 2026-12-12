@@ -335,6 +335,43 @@ function buildWorld(id) {
     return true;
   }
 
+  // ---------- hiding spots ----------
+  // Bushes you can hide in (fast lookup by grid cell).
+  const bushGrid = new Map();
+  for (const b of BUSHES) {
+    const k = Math.floor(b.x / CELL) * 1000 + Math.floor(b.z / CELL);
+    let a = bushGrid.get(k); if (!a) bushGrid.set(k, (a = [])); a.push(b);
+  }
+  function bushAt(x, z) {
+    for (let cx = Math.floor((x - 3) / CELL); cx <= Math.floor((x + 3) / CELL); cx++) {
+      for (let cz = Math.floor((z - 3) / CELL); cz <= Math.floor((z + 3) / CELL); cz++) {
+        const a = bushGrid.get(cx * 1000 + cz);
+        if (a) for (const b of a) if (Math.hypot(x - b.x, z - b.z) < b.s * 1.25) return b;
+      }
+    }
+    return null;
+  }
+  // The nearest tree trunk within reach (for climbing).
+  function treeAt(x, z, reach = 1.6) {
+    let best = null, bd = 1e9;
+    for (const o of obstaclesNear(x, z, reach + 1)) {
+      if (o.kind !== 'tree') continue;
+      const d = Math.hypot(x - o.x, z - o.z) - o.r;
+      if (d < reach && d < bd) { bd = d; best = o; }
+    }
+    return best;
+  }
+  // Cardboard boxes: start spots (the match moves them when cats carry them around).
+  const BOXES = [];
+  const brnd = mulberry32(SEED * 7 + 3);
+  for (let tries = 0; BOXES.length < (def.boxes ?? 14) && tries < 2000; tries++) {
+    const x = (brnd() * 2 - 1) * (PLAY_HALF - 10), z = (brnd() * 2 - 1) * (PLAY_HALF - 10);
+    if (waterDistAt(x, z) < 2.5) continue;
+    if (obstaclesNear(x, z, 2).some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 1.6)) continue;
+    if (BOXES.some((b) => Math.hypot(b.x - x, b.z - z) < 18)) continue;
+    BOXES.push({ x, z, rot: brnd() * Math.PI });
+  }
+
   function poiNameAt(x, z) {
     let best = null, bd = 1e9;
     for (const p of POIS) {
@@ -346,8 +383,9 @@ function buildWorld(id) {
 
   return {
     id, def, name: def.name, pal: def.pal, MAP_HALF: HALF, PLAY_HALF, WATER_LEVEL, FLOAT_Y,
-    RIVERS, PONDS, POIS, RIVER_POINTS, TREES, ROCKS, BUSHES, SHEDS, CRATES, OBSTACLES,
+    RIVERS, PONDS, POIS, RIVER_POINTS, TREES, ROCKS, BUSHES, SHEDS, CRATES, OBSTACLES, BOXES,
     heightAt, waterDistAt, groundY, inWater, obstaclesNear, resolveCollision, pointBlocked, lineOfSight, poiNameAt,
+    bushAt, treeAt,
     mulberry32,
   };
 }

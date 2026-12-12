@@ -85,7 +85,7 @@ export function buildWorld(scene, W, opts = {}) {
 
   // clouds
   const clouds = new THREE.Group();
-  const cloudMat = toon(0xffffff);
+  const cloudMat = toon(0xffffff, { unique: true }); // own material: weather tints it
   for (let i = 0; i < 18; i++) {
     const c = new THREE.Group();
     const n = 3 + (i % 3);
@@ -235,8 +235,62 @@ export function buildWorld(scene, W, opts = {}) {
   zoneWall.position.y = 30;
   addToScene(zoneWall);
 
+  // ---------- weather (rain, fog, night) ----------
+  const base = {
+    top: skyMat.uniforms.top.value.clone(), bottom: skyMat.uniforms.bottom.value.clone(), bg: scene.background.clone(),
+    fogColor: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far,
+    hemi: hemi.intensity, hemiColor: hemi.color.clone(), sun: sun.intensity, sunColor: sun.color.clone(), cloud: cloudMat.color.clone(),
+  };
+  const fx = new THREE.Group(); addToScene(fx);
+  let rain = null, flies = null, weather = 'clear';
+  function makeRain() {
+    const n = LOW ? 500 : 1400, arr = new Float32Array(n * 6);
+    for (let i = 0; i < n; i++) {
+      const x = (Math.random() - 0.5) * 60, y = Math.random() * 30, z = (Math.random() - 0.5) * 60;
+      arr.set([x, y, z, x + 0.05, y - 0.9, z + 0.05], i * 6);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xcfe6ff, transparent: true, opacity: 0.55, fog: false }));
+  }
+  function makeFlies() {
+    const n = LOW ? 60 : 160, arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) arr.set([(Math.random() - 0.5) * 120, 0.5 + Math.random() * 4, (Math.random() - 0.5) * 120], i * 3);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    return new THREE.Points(g, new THREE.PointsMaterial({ color: 0xfff27a, size: 0.35, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  }
+  function setWeather(kind) {
+    weather = kind || 'clear';
+    const sk = skyMat.uniforms;
+    sk.top.value.copy(base.top); sk.bottom.value.copy(base.bottom); scene.background.copy(base.bg);
+    scene.fog.color.copy(base.fogColor); scene.fog.near = base.near; scene.fog.far = base.far;
+    hemi.intensity = base.hemi; hemi.color.copy(base.hemiColor); sun.intensity = base.sun; sun.color.copy(base.sunColor);
+    cloudMat.color.copy(base.cloud); clouds.visible = true;
+    water.material.emissive.setHex(0x000000); water.material.emissiveIntensity = 1;
+    if (rain) rain.visible = false; if (flies) flies.visible = false;
+    const tint = (hex) => { const c = new THREE.Color(hex); sk.top.value.copy(c); return c; };
+    if (weather === 'rain') {
+      tint(0x6f7f95); sk.bottom.value.setHex(0xb7c2cf); scene.background.setHex(0xb7c2cf);
+      scene.fog.color.setHex(0xa9b5c3); scene.fog.near = 35; scene.fog.far = base.far * 0.75;
+      hemi.intensity = base.hemi * 0.75; sun.intensity = base.sun * 0.45; cloudMat.color.setHex(0x9aa4b2);
+      if (!rain) { rain = makeRain(); fx.add(rain); }
+      rain.visible = true;
+    } else if (weather === 'fog') {
+      sk.top.value.setHex(0xe9eef4); sk.bottom.value.setHex(0xdfe6ee); scene.background.setHex(0xdfe6ee);
+      scene.fog.color.setHex(0xdfe6ee); scene.fog.near = 8; scene.fog.far = 55;
+      sun.intensity = base.sun * 0.6; clouds.visible = false;
+    } else if (weather === 'night') {
+      sk.top.value.setHex(0x070b26); sk.bottom.value.setHex(0x1f2a57); scene.background.setHex(0x1f2a57);
+      scene.fog.color.setHex(0x161f45); scene.fog.near = 25; scene.fog.far = base.far * 0.6;
+      hemi.intensity = 0.55; hemi.color.setHex(0x8fa6ff); sun.intensity = 0.75; sun.color.setHex(0xb9ccff);
+      cloudMat.color.setHex(0x39406a);
+      water.material.emissive.setHex(0x1b8cff); water.material.emissiveIntensity = 0.75; // glowing water
+      if (!flies) { flies = makeFlies(); fx.add(flies); }
+      flies.visible = true;
+    }
+  }
+
   return {
-    world, sun, clouds, water, wtex, zoneWall, mapId: W.id,
+    world, sun, clouds, water, wtex, zoneWall, mapId: W.id, setWeather, get weather() { return weather; },
     dispose() {
       for (const o of added) {
         scene.remove(o);
@@ -254,6 +308,21 @@ export function buildWorld(scene, W, opts = {}) {
       sun.position.set(camPos.x + 50, camPos.y + 90, camPos.z + 35);
       sun.target.position.copy(camPos);
       sky.position.copy(camPos);
+      if (rain && rain.visible) { // rain streaks fall around the camera
+        rain.position.set(camPos.x, camPos.y - 8, camPos.z);
+        const a = rain.geometry.attributes.position, arr = a.array;
+        for (let i = 0; i < arr.length; i += 6) {
+          arr[i + 1] -= dt * 26; arr[i + 4] -= dt * 26;
+          if (arr[i + 4] < 0) { arr[i + 1] += 30; arr[i + 4] += 30; }
+        }
+        a.needsUpdate = true;
+      }
+      if (flies && flies.visible) { // fireflies drift and blink
+        flies.position.set(Math.floor(camPos.x / 60) * 60, 0, Math.floor(camPos.z / 60) * 60);
+        flies.position.y = W.heightAt(camPos.x, camPos.z) * 0.6 + Math.sin(t * 0.7) * 0.3;
+        flies.material.opacity = 0.6 + Math.sin(t * 3) * 0.3;
+        flies.rotation.y = t * 0.03;
+      }
     },
   };
 }
