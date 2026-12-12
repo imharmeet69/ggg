@@ -16,7 +16,7 @@ export const PLAYER = {
 };
 
 // Shown in the menu and in /api/version, so you can see which version a server runs.
-export const GAME_VERSION = '2.8.0';
+export const GAME_VERSION = '2.9.0';
 
 // Respawn mode: every cat has a few lives. Most soaks at the end = Cat King.
 export const LIVES = 5;
@@ -200,3 +200,7 @@ export const MODES = {
 };
 export const MODE_IDS = Object.keys(MODES);
 export const KOTH = { radius: 9, moveEvery: 45, target: 45 };
+
+// ---------- Far-away fight markers (v2.9) ----------
+// Shots closer than `near` metres are not marked (you can see those cats).
+export const FIGHT = { near: 30, life: 3, skull: 6, maxArcs: 4 };

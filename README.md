@@ -1,4 +1,4 @@
-# 🐾💦 Cat Royale v2.8
+# 🐾💦 Cat Royale v2.9
 
 An online, cartoon-style first-person **battle royale** where the players are **cats** and the weapons are **water guns**.
 10 cats drop into a forest, and the last dry cat wins. It's solo only: everyone fights everyone, friends included.
@@ -48,6 +48,8 @@ An online, cartoon-style first-person **battle royale** where the players are **
   | 🏙️ Rooftops | Flat city roofs at different heights (every step is jumpable), chimneys, AC units, rooftop pools and a gutter canal |
   | 🎃 Haunted House | Always night: dead trees, gravestones, glowing jack-o'-lanterns to hide behind, green slime swamp and a big spooky mansion |
 - **Bath Storm:** a slowly shrinking circle in 5 phases. Cats outside it get soaked. It waits 75 s before the first shrink, and the storm alone takes up to about 8 minutes to close completely.
+- **🗺️ CS:GO-style radar & overview:** the small radar turns with you (your view is always up, **N** marks north), or stays north-up. You can change the zoom in Settings. Hold **M** (or tap 🗺️) for the live overview map with a lettered grid (A–H, 1–8), so you can call out "fight at C4!".
+- **💥 Far-away fights:** other cats are never shown on the map (no wallhacks, and hiding still works). When a cat **more than 30 m away** shoots, an orange 💥 pulses on the radar and the big map, and a yellow arc around your crosshair points that way with the distance (e.g. "💥 85m"). A 💀 marks where a cat got soaked. Fights beyond the radar's edge are pinned to its rim with an arrow. Close fights get no marker, because you can see them. You can turn this off in Settings.
 - **Hit direction:** when someone soaks you, a red arrow around the crosshair points at them and keeps pointing as you turn. The left or right screen edge glows with ◀ / ▶, or the bottom glows with "▼ behind".
 - **Play as Guest:** one click, no sign-up. You get a random name (like `Guest_Mochi4821`), can use Quick Play, lobbies and friends, and can save the account later (⚙️ Account → pick a username and password) to keep your stats. A guest who logs out is gone for good.
 - **Password box** shows what you type, with a 🙈 Hide button. Sign-up needs the password only once.
@@ -68,7 +70,7 @@ An online, cartoon-style first-person **battle royale** where the players are **
 | 1 / 2 or wheel | Switch gun |
 | 3 / 4 / 5 | Eat Fish / Tuna / Catnip treat |
 | G | Drop current gun |
-| M | Full map (hold) |
+| M | Live overview map with grid, storm and far-away fights (hold) |
 | Esc | Pause |
 
 ## Phone & tablet (touch) controls

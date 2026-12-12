@@ -1,11 +1,11 @@
 // In-match client: movement, shooting, rendering other cats, HUD.
 import * as THREE from './three.module.js';
-import { BREEDS, WEAPONS, WEAPON_IDS, ITEMS, PLAYER, RARITY_COLORS, TREAT_IDS, WEATHER, HIDE, TRAPS, MODES, KOTH } from './config.js';
+import { BREEDS, WEAPONS, WEAPON_IDS, ITEMS, PLAYER, RARITY_COLORS, TREAT_IDS, WEATHER, HIDE, TRAPS, MODES, KOTH, FIGHT } from './config.js';
 import { makeCat, animateCat, makeGun, makeLootMesh, toon } from './models.js';
 import { sfx, startAmbient, stopAmbient } from './audio.js';
 import { MatchProps, makeBoxMesh } from './extras.js';
 import { $, el, clear, show } from './dom.js';
-import { settings, applyCrosshair, buildSettings } from './settings.js';
+import { settings, applyCrosshair, buildSettings, RADAR_VIEW } from './settings.js';
 import { TouchControls, getControlMode, goFullscreenLandscape } from './touch.js';
 
 const SEND_RATE = 1 / 20;
@@ -43,6 +43,8 @@ export class Game {
     this.mode = MODES[init.mode] ? init.mode : 'respawn';
     this.koth = this.mode === 'koth'; this.kothTarget = init.kothTarget || KOTH.target;
     this.hillState = { holder: 0, contested: false, moveIn: 0, top: [] };
+    this.fights = new Map(); // far-away gunfire & soaks: key -> { x, z, t, life, kind, el }
+    this.fightKey = 0; this.bigMapT = 0;
     this.timeLeft = init.matchTime || 0; this.kingId = 0; this.respawnAt = 0;
     this.remotes = new Map();
     this.loot = new Map();
@@ -160,7 +162,7 @@ export class Game {
       root: $('#hud'), alive: $('#alive'), kills: $('#mykills'), zone: $('#zoneinfo'), poi: $('#poi'),
       hpfill: $('#hpfill'), hptext: $('#hptext'), reserve: $('#reserve'), slots: $('#slots'), treats: $('#treats'),
       prompt: $('#prompt'), progress: $('#progress'), center: $('#center-msg'), killfeed: $('#killfeed'),
-      hit: $('#hitmarker'), dmgdir: $('#dmgdir'), edgeL: $('#hurtedge-l'), edgeR: $('#hurtedge-r'), edgeB: $('#hurtedge-b'), floaters: $('#floaters'), scope: $('#scope'), cross: $('#crosshair'),
+      hit: $('#hitmarker'), dmgdir: $('#dmgdir'), firedir: $('#firedir'), edgeL: $('#hurtedge-l'), edgeR: $('#hurtedge-r'), edgeB: $('#hurtedge-b'), floaters: $('#floaters'), scope: $('#scope'), cross: $('#crosshair'),
       watertint: $('#watertint'), stormtint: $('#stormtint'), minimap: $('#minimap'), bigmap: $('#bigmap'),
       pause: $('#pause'), death: $('#deathscreen'), end: $('#endscreen'), click: $('#clicktoplay'),
       hide: $('#hidebadge'), yarn: $('#yarnedge'),
@@ -403,7 +405,7 @@ export class Game {
       case 's': this.onSnap(m); break;
       case 'me': this.onMe(m); break;
       case 'shot': this.onShot(m); break;
-      case 'boom': this.splashFx(new THREE.Vector3(...m.p), 40, 1.6, m.r); sfx.boom(); break;
+      case 'boom': this.splashFx(new THREE.Vector3(...m.p), 40, 1.6, m.r); sfx.boom(); this.markFight(`b${++this.fightKey}`, m.p[0], m.p[2], 'boom'); break;
       case 'hit': this.onHit(m); break;
       case 'hurt': this.onHurt(m); break;
       case 'kill': this.onKill(m); break;
@@ -513,6 +515,47 @@ export class Game {
     for (const d of m.d) this.spawnProjectile(origin, new THREE.Vector3(...d).multiplyScalar(def.speed), m.w, m.o);
     const dist = Math.hypot(origin.x - this.pos.x, origin.z - this.pos.z);
     if (dist < 80) sfx.squirt(m.w, Math.max(0.05, 1 - dist / 80) * 0.7);
+    this.markFight(`s${m.o}`, origin.x, origin.z, 'shot'); // one marker per shooter
+  }
+
+  // ---------- far-away fights (radar, big map, crosshair ring) ----------
+  /** Where we are looking from: our cat, or the cat we spectate. */
+  viewPos() {
+    if (this.dead && this.spectate) { const r = this.remotes.get(this.spectate); if (r) return { x: r.x, z: r.z, yaw: r.yaw ?? this.yaw }; }
+    return { x: this.pos.x, z: this.pos.z, yaw: this.yaw };
+  }
+  markFight(key, x, z, kind) {
+    if (!settings.fightMarks || this.ended) return;
+    const v = this.viewPos();
+    if (Math.hypot(x - v.x, z - v.z) < FIGHT.near) return; // close by: you can see it yourself
+    const life = kind === 'kill' ? FIGHT.skull : FIGHT.life;
+    const f = this.fights.get(key);
+    if (f) { f.x = x; f.z = z; f.t = life; f.life = life; f.kind = kind; return; }
+    this.fights.set(key, { x, z, t: life, life, kind, el: null });
+  }
+  updateFights(dt) {
+    const on = settings.fightMarks;
+    for (const [k, f] of this.fights) {
+      f.t -= dt;
+      if (f.t <= 0 || !on || this.ended) { f.el?.remove(); this.fights.delete(k); }
+    }
+    // crosshair ring: the newest few, pointing towards each fight
+    const v = this.viewPos();
+    const list = [...this.fights.values()].sort((a, b) => b.t / b.life - a.t / a.life);
+    list.forEach((f, i) => {
+      if (i >= FIGHT.maxArcs) { if (f.el) f.el.style.opacity = 0; return; }
+      if (!f.el) {
+        f.el = el('div', { class: `firearc ${f.kind === 'kill' ? 'kill' : ''}` }, el('i', { class: 'arc' }), el('span', { class: 'lbl' }));
+        this.hud.firedir.append(f.el);
+      }
+      const rel = Math.atan2(-(f.x - v.x), -(f.z - v.z)) - v.yaw;
+      const d = Math.round(Math.hypot(f.x - v.x, f.z - v.z));
+      f.el.style.transform = `rotate(${-rel}rad)`;
+      f.el.style.opacity = Math.min(1, f.t / 0.8);
+      const lbl = f.el.lastChild, txt = `${f.kind === 'kill' ? '💀' : '💥'} ${d}m`;
+      if (lbl.textContent !== txt) lbl.textContent = txt;
+      lbl.style.transform = `translateX(-50%) rotate(${rel}rad)`; // keep the text upright
+    });
   }
 
   onHit(m) {
@@ -565,6 +608,8 @@ export class Game {
 
   onKill(m) {
     this.left = m.left;
+    const vr = this.remotes.get(m.v);
+    if (vr && m.v !== this.myId) this.markFight(`k${m.v}`, vr.x, vr.z, 'kill');
     const killer = m.k ? this.nameOf(m.k) : null;
     const victim = this.nameOf(m.v);
     const how = m.w === 'zone' ? 'the Bath Storm 🛁' : WEAPONS[m.w]?.name ?? 'water';
@@ -863,6 +908,8 @@ export class Game {
     this.updateZoneVisual();
     this.ctx.env.update(dt, this.camera.position, this.time);
     this.updateHurtMarks(dt);
+    this.updateFights(dt);
+    if (!this.hud.bigmap.classList.contains('hidden') && (this.bigMapT += dt) > 0.1) { this.bigMapT = 0; this.drawBigMap(); } // live overview
     this.updateHud(dt);
     this.touch?.update();
   }
@@ -1156,26 +1203,69 @@ export class Game {
   }
 
   drawMinimap() {
-    const g = this.mm, S = 200, VIEW = 110;
+    // CS:GO-style radar: turns with you (your view is always up) or stays north-up (🎛️ Settings).
+    const g = this.mm, S = 200, C = S / 2, VIEW = RADAR_VIEW[settings.radarZoom] || 110;
     const img = this.ctx.minimapImg, IS = img.width;
-    const cx = this.dead && this.spectate ? this.remotes.get(this.spectate)?.x ?? this.pos.x : this.pos.x;
-    const cz = this.dead && this.spectate ? this.remotes.get(this.spectate)?.z ?? this.pos.z : this.pos.z;
-    const toPx = (wx, wz) => [((wx - cx) / VIEW + 0.5) * S, ((wz - cz) / VIEW + 0.5) * S];
+    const v = this.viewPos(), cx = v.x, cz = v.z;
+    const rot = settings.radarRotate ? v.yaw : 0, cs = Math.cos(rot), sn = Math.sin(rot);
+    const k = S / VIEW;
+    const toPx = (wx, wz) => { const dx = wx - cx, dz = wz - cz; return [C + (dx * cs - dz * sn) * k, C + (dx * sn + dz * cs) * k]; };
     g.save();
     g.clearRect(0, 0, S, S);
-    g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2); g.clip();
+    g.beginPath(); g.arc(C, C, C - 2, 0, Math.PI * 2); g.clip();
     g.fillStyle = '#6a5acd'; g.fillRect(0, 0, S, S);
-    const H = this.W.MAP_HALF, SZ = H * 2;
-    const sx = ((cx - VIEW / 2 + H) / SZ) * IS, sz = ((cz - VIEW / 2 + H) / SZ) * IS, sw = (VIEW / SZ) * IS;
-    g.drawImage(img, sx, sz, sw, sw, 0, 0, S, S);
-    if (this.zone && !this.koth) this.drawZone(g, toPx, S / VIEW);
-    if (this.hill) this.drawHill(g, toPx, S / VIEW, true);
-    // self arrow
-    const [px, pz] = toPx(this.pos.x, this.pos.z);
-    if (!this.dead) this.drawArrow(g, px, pz, this.yaw, '#fff');
+    // the map picture, rotated around you (drawn a bit larger so the corners stay filled)
+    const H = this.W.MAP_HALF, SZ = H * 2, BIG = VIEW * 1.5;
+    g.save(); g.translate(C, C); g.rotate(rot);
+    g.drawImage(img, ((cx - BIG / 2 + H) / SZ) * IS, ((cz - BIG / 2 + H) / SZ) * IS, (BIG / SZ) * IS, (BIG / SZ) * IS, -BIG / 2 * k, -BIG / 2 * k, BIG * k, BIG * k);
+    g.restore();
+    if (this.zone && !this.koth) this.drawZone(g, toPx, k);
+    if (this.hill) this.drawHill(g, toPx, k, true);
+    // N on the rim (north = -z)
+    if (settings.radarRotate) {
+      const [nx, ny] = toPx(cx, cz - 1000), d = Math.hypot(nx - C, ny - C) || 1;
+      const px = C + ((nx - C) / d) * (C - 10), py = C + ((ny - C) / d) * (C - 10);
+      g.fillStyle = '#1b1530cc'; g.beginPath(); g.arc(px, py, 8.5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff'; g.font = 'bold 11px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('N', px, py + 1);
+    }
+    this.drawFights(g, toPx, true, C);
+    // you, in the middle
+    if (!this.dead) this.drawArrow(g, C, C, settings.radarRotate ? 0 : v.yaw, '#fff');
     g.restore();
     g.strokeStyle = '#1b1530'; g.lineWidth = 4;
-    g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(C, C, C - 2, 0, Math.PI * 2); g.stroke();
+  }
+
+  /** 💥 gunfire and 💀 soaks. On the radar, fights off the edge are pinned to the rim with an arrow. */
+  drawFights(g, toPx, rim, C) {
+    if (!this.fights.size) return;
+    const pulse = 0.5 + Math.sin(this.time * 10) * 0.5;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const f of this.fights.values()) {
+      let [x, y] = toPx(f.x, f.z);
+      const a = Math.min(1, f.t / 0.8);
+      let pinned = false, ang = 0;
+      if (rim) {
+        const dx = x - C, dy = y - C, d = Math.hypot(dx, dy), max = C - 26; // inside the N badge's ring
+        if (d > max) { x = C + (dx / d) * max; y = C + (dy / d) * max; pinned = true; ang = Math.atan2(dy, dx); }
+      }
+      g.globalAlpha = a;
+      if (f.kind === 'kill') {
+        g.font = `${rim ? 14 : 18}px system-ui`; g.fillText('💀', x, y);
+      } else {
+        g.fillStyle = f.kind === 'boom' ? 'rgba(255,90,90,0.85)' : 'rgba(255,159,28,0.9)';
+        g.strokeStyle = '#1b1530'; g.lineWidth = 2;
+        g.beginPath(); g.arc(x, y, (rim ? 4 : 6) + pulse * 2, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.strokeStyle = `rgba(255,210,63,${0.7 * (1 - pulse)})`; g.lineWidth = 2;
+        g.beginPath(); g.arc(x, y, (rim ? 8 : 12) + pulse * 6, 0, Math.PI * 2); g.stroke();
+      }
+      if (pinned) { // little arrow pointing outwards: "the fight is further that way"
+        g.save(); g.translate(x, y); g.rotate(ang);
+        g.fillStyle = '#ffd23f'; g.beginPath(); g.moveTo(11, 0); g.lineTo(5, -4); g.lineTo(5, 4); g.closePath(); g.fill();
+        g.restore();
+      }
+      g.globalAlpha = 1;
+    }
   }
 
   drawZone(g, toPx, k) {
@@ -1213,20 +1303,44 @@ export class Game {
   }
 
   drawBigMap() {
+    // CS:GO-style overview: north-up, with a lettered grid so friends can call out "fight at C4!".
     const c = this.hud.bigmap.querySelector('canvas');
     const g = c.getContext('2d'), S = c.width;
     const H = this.W.MAP_HALF, SZ = H * 2;
     const toPx = (x, z) => [((x + H) / SZ) * S, ((z + H) / SZ) * S];
     g.drawImage(this.ctx.minimapImg, 0, 0, S, S);
+    const N = 8, cell = S / N;
+    g.strokeStyle = 'rgba(27,21,48,0.35)'; g.lineWidth = 1;
+    for (let i = 1; i < N; i++) {
+      g.beginPath(); g.moveTo(i * cell, 0); g.lineTo(i * cell, S); g.stroke();
+      g.beginPath(); g.moveTo(0, i * cell); g.lineTo(S, i * cell); g.stroke();
+    }
+    g.font = 'bold 15px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let i = 0; i < N; i++) {
+      for (const [t, x, y] of [[String.fromCharCode(65 + i), (i + 0.5) * cell, 12], [String(i + 1), 12, (i + 0.5) * cell]]) {
+        g.lineWidth = 4; g.strokeStyle = 'rgba(27,21,48,0.8)'; g.strokeText(t, x, y);
+        g.fillStyle = '#fff'; g.fillText(t, x, y);
+      }
+    }
     if (this.zone && !this.koth) this.drawZone(g, toPx, S / SZ);
     if (this.hill) this.drawHill(g, toPx, S / SZ, false);
-    g.font = 'bold 13px system-ui'; g.textAlign = 'center';
+    g.font = 'bold 13px system-ui'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
     for (const p of this.W.POIS) {
       const [x, y] = toPx(p.x, p.z);
       g.lineWidth = 4; g.strokeStyle = '#1b1530'; g.strokeText(p.name, x, y);
       g.fillStyle = '#fff'; g.fillText(p.name, x, y);
     }
-    if (!this.dead) { const [x, y] = toPx(this.pos.x, this.pos.z); this.drawArrow(g, x, y, this.yaw, '#ffde59'); }
+    this.drawFights(g, toPx, false, 0);
+    const v = this.viewPos();
+    if (!this.dead) { const [x, y] = toPx(v.x, v.z); this.drawArrow(g, x, y, v.yaw, '#ffde59'); }
+    // where am I + legend
+    const col = Math.floor(((v.x + H) / SZ) * N), row = Math.floor(((v.z + H) / SZ) * N);
+    const here = `📍 You: ${String.fromCharCode(65 + Math.max(0, Math.min(N - 1, col)))}${Math.max(1, Math.min(N, row + 1))}`;
+    const legend = `${here}   💥 gunfire   💀 soaked${this.koth ? '   ⛰️ hill' : ''}`;
+    g.font = 'bold 14px system-ui'; g.textAlign = 'left'; g.textBaseline = 'middle';
+    const w = g.measureText(legend).width + 20;
+    g.fillStyle = 'rgba(27,21,48,0.75)'; g.fillRect(S - w - 8, S - 32, w, 24);
+    g.fillStyle = '#fff'; g.fillText(legend, S - w + 2, S - 20);
   }
 
   dispose() {
@@ -1235,6 +1349,8 @@ export class Game {
     stopAmbient();
     this.props?.dispose();
     this.ctx.env.setWeather?.('clear');
+    for (const f of this.fights.values()) f.el?.remove();
+    this.fights.clear();
     for (const mk of this.hurtMarks) mk.el.remove();
     this.hurtMarks = [];
     for (const e of [this.hud.edgeL, this.hud.edgeR, this.hud.edgeB]) e.style.opacity = 0;

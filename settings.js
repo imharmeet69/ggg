@@ -13,6 +13,9 @@ const num = (k, d, lo, hi) => { const n = Number(store.get(k, d)); return Number
 export const CROSSHAIR_STYLES = { circle: '◯ Circle', dot: '• Dot', cross: '✚ Cross', t: '┬ T' };
 export const CROSSHAIR_COLORS = { '#ffffff': 'White', '#7dff5a': 'Green', '#ffe14d': 'Yellow', '#5ec8ff': 'Blue', '#ff6fae': 'Pink' };
 export const GRAPHICS = { auto: 'Auto', high: 'High', low: 'Low (old phones)' };
+export const RADAR_ZOOM = { near: 'Near', normal: 'Normal', far: 'Far' };
+export const RADAR_VIEW = { near: 70, normal: 110, far: 160 }; // metres shown across the radar
+const ONOFF = { on: 'On', off: 'Off' };
 
 export const settings = {
   get crosshair() {
@@ -27,6 +30,11 @@ export const settings = {
   get fov() { return num('cr_fov', 75, 60, 100); },
   get sens() { return num('cr_sens', 0.0022, 0.0006, 0.006); },
   get tsens() { return num('cr_tsens', 0.0055, 0.002, 0.014); },
+  /** Radar turns with you (CS:GO style) or stays north-up. */
+  get radarRotate() { return store.get('cr_radar_rot', 'on') !== 'off'; },
+  get radarZoom() { const z = store.get('cr_radar_zoom', 'normal'); return Object.hasOwn(RADAR_ZOOM, z) ? z : 'normal'; },
+  /** Show far-away gunfire and soaks on the radar, big map and around the crosshair. */
+  get fightMarks() { return store.get('cr_fightmarks', 'on') !== 'off'; },
   get graphics() { const g = store.get('cr_gfx', 'auto'); return Object.hasOwn(GRAPHICS, g) ? g : 'auto'; },
   /** 'high' or 'low', with Auto resolved for this device. */
   get quality() {
@@ -98,6 +106,13 @@ export function buildSettings(opts = {}) {
     row('Field of view (FOV)', slider('cr_fov', 60, 100, 1, settings.fov, null, (v) => `${v}°`)));
   if (opts.touch !== true) box.append(row('Mouse sensitivity', slider('cr_sens', 0.0006, 0.006, 0.0001, settings.sens, null, (v) => `${Math.round(v * 10000) / 10}`)));
   if (opts.touch) box.append(row('Touch look sensitivity', slider('cr_tsens', 0.002, 0.014, 0.0005, settings.tsens, null, (v) => `${Math.round(v * 1000) / 1}`)));
+
+  // --- map & radar
+  box.append(el('h3', { text: '🗺️ Map & radar' }),
+    row('Radar turns with me', seg(ONOFF, settings.radarRotate ? 'on' : 'off', 'cr_radar_rot')),
+    row('Radar zoom', seg(RADAR_ZOOM, settings.radarZoom, 'cr_radar_zoom')),
+    row('Show far-away fights', seg(ONOFF, settings.fightMarks ? 'on' : 'off', 'cr_fightmarks')),
+    el('p', { class: 'muted small', text: '💥 = a cat shooting more than 30 m away, 💀 = a cat got soaked there. Shown on the radar, the big map (M) and around your crosshair.' }));
 
   // --- graphics
   if (!opts.inGame) {

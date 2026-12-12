@@ -425,3 +425,15 @@ body.touch-mode #hidebadge { top: 46px; font-size: .8em; }
 .mode-lastcat { background: linear-gradient(160deg, #ffd6d6, #fff 70%); }
 .mode-sniper { background: linear-gradient(160deg, #d6e8ff, #fff 70%); }
 .mode-koth { background: linear-gradient(160deg, #d9f5c4, #fff3b0 60%, #fff 85%); }
+
+/* v2.9 far-away fight arcs around the crosshair (yellow = gunfire, red = someone got soaked) */
+#firedir { position: absolute; left: 50%; top: 50%; width: min(380px, 74vmin); height: min(380px, 74vmin); transform: translate(-50%, -50%); pointer-events: none; }
+.firearc { position: absolute; inset: 0; pointer-events: none; transition: opacity .2s; }
+.firearc .arc { position: absolute; top: 0; left: 50%; width: 74px; height: 24px; transform: translateX(-50%);
+  border-top: 5px solid #ffd23f; border-radius: 50% 50% 0 0 / 100% 100% 0 0; filter: drop-shadow(0 0 3px rgba(27, 21, 48, .9)); }
+.firearc.kill .arc { border-top-color: #ff6b6b; }
+.firearc .lbl { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 12px; font-weight: 800; white-space: nowrap;
+  color: #fff; background: rgba(27, 21, 48, .7); padding: 1px 6px; border-radius: 8px; text-shadow: none; }
+body.touch-mode #firedir { width: min(300px, 62vmin); height: min(300px, 62vmin); }
+body.touch-mode .firearc .arc { width: 56px; height: 18px; border-top-width: 4px; }
+body.touch-mode .firearc .lbl { font-size: 10px; top: 9px; }
