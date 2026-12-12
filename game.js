@@ -325,7 +325,7 @@ export class Game {
     this.perch = { tree, y: Math.min(g + 5.5, tree.y0 + 1 + HIDE.perchHeight * (tree.scale || 1)) };
     this.pos.y = this.perch.y; this.vy = 0;
     sfx.pickup();
-    this.centerMsg('🌳 Up in the tree! You are hidden in the leaves. Jump to get down.', 2200);
+    this.centerMsg(this.W.climbName === 'table' ? '🍽️ Up the table leg! Hidden under the table top. Jump to get down.' : `🌳 Up the ${this.W.climbName}! You are hidden. Jump to get down.`, 2200);
   }
   leavePerch(jump) {
     if (!this.perch) return;
@@ -357,7 +357,7 @@ export class Game {
     if (this.nearWeapon) { this.interactKind = 'weapon'; this.interactText = `Pick up ${WEAPONS[this.nearWeapon.type].name}`; return; }
     if (this.onGround && this.props.freeBoxNear(this.pos.x, this.pos.z, HIDE.boxReach)) { this.interactKind = 'box'; this.interactText = '📦 Hide in the box'; return; }
     const tree = this.onGround && this.W.treeAt(this.pos.x, this.pos.z, HIDE.treeReach);
-    if (tree) { this.interactKind = 'climb'; this.interactTree = tree; this.interactText = '🌳 Climb the tree'; }
+    if (tree) { this.interactKind = 'climb'; this.interactTree = tree; this.interactText = `🌳 Climb the ${this.W.climbName}`; }
   }
 
   // ---------- network ----------
@@ -1043,7 +1043,7 @@ export class Game {
     if (this.touchMode) prompt = prompt.replace('[E] ', '✋ ').replace('Press [R]', 'Tap R 💧').replace('press [R]', 'tap R 💧');
     h.prompt.textContent = prompt;
     // hiding badge
-    const hideTxt = this.dead ? '' : this.me.box ? '📦 In a box — shooting pops you out' : this.perch && this.me.hidden ? '🌳 Hidden in the tree' : this.me.hidden ? '🌿 Hidden in a bush' : '';
+    const hideTxt = this.dead ? '' : this.me.box ? '📦 In a box — shooting pops you out' : this.perch && this.me.hidden ? `🌳 Hidden up the ${this.W.climbName}` : this.me.hidden ? (this.W.def.bushKind === 'pumpkin' ? '🎃 Hidden behind a pumpkin' : this.W.def.bushKind === 'grass' ? '🌾 Hidden in the tall grass' : this.W.def.bushKind ? '🪴 Hidden in a plant' : '🌿 Hidden in a bush') : '';
     if (h.hide.textContent !== hideTxt) { h.hide.textContent = hideTxt; show(h.hide, !!hideTxt); }
     show(h.yarn, this.slowUntil > performance.now());
     h.prompt.classList.toggle('hidden', !prompt);

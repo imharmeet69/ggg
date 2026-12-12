@@ -1,4 +1,4 @@
-# 🐾💦 Cat Royale v2.6
+# 🐾💦 Cat Royale v2.7
 
 An online, cartoon-style first-person **battle royale** where the players are **cats** and the weapons are **water guns**.
 10 cats drop into a forest, and the last dry cat wins. It's solo only: everyone fights everyone, friends included.
@@ -29,13 +29,17 @@ An online, cartoon-style first-person **battle royale** where the players are **
 - **Bot level in Quick Play:** pick 😺 Easy, 😼 Normal or 😾 Hard above the Quick Play button (remembered on your device). You're matched with players who picked the same level. In private lobbies the host picks it.
 - **Private lobby Ready check & Kick:** players press ✅ I'm ready!, the match can only start once everyone is ready, and the host can kick anyone (they can't rejoin unless re-invited).
 - **Installable app & Android APK:** add it to your home screen, or build an Android APK with PWABuilder (see *Make an Android APK* below).
-- **4 maps** (240 × 240 m each, small enough that you find fights fast). The lobby host picks one, or Random. Quick Play is always random.
+- **8 maps** (240 × 240 m each, small enough that you find fights fast). The lobby host picks one, or Random. Quick Play is always random.
   | Map | Look |
   |---|---|
   | 🌲 Whisker Woods | Classic green forest with rivers and a pond |
   | ❄️ Frosty Pines | Snowy hills, snow-capped pines and an icy lake |
   | 🍂 Pumpkin Hollow | Orange autumn trees, golden grass and two lakes |
   | 🌼 Sunny Meadow | Open flower fields with small groves (sniper heaven) |
+  | 🍳 Giant Kitchen | Checkered floor, giant tables (climb a leg to hide under the top), mugs, cereal boxes, potted plants and spilled milk. Never rains indoors |
+  | 🏖️ Sunny Beach | Sand, curvy palm trees you can climb, sandcastles, dune grass, and a big ocean on one side to refill in |
+  | 🏙️ Rooftops | Flat city roofs at different heights (every step is jumpable), chimneys, AC units, rooftop pools and a gutter canal |
+  | 🎃 Haunted House | Always night: dead trees, gravestones, glowing jack-o'-lanterns to hide behind, green slime swamp and a big spooky mansion |
 - **Bath Storm:** a slowly shrinking circle in 5 phases. Cats outside it get soaked. It waits 75 s before the first shrink, and the storm alone takes up to about 8 minutes to close completely.
 - **Hit direction:** when someone soaks you, a red arrow around the crosshair points at them and keeps pointing as you turn. The left or right screen edge glows with ◀ / ▶, or the bottom glows with "▼ behind".
 - **Play as Guest:** one click, no sign-up. You get a random name (like `Guest_Mochi4821`), can use Quick Play, lobbies and friends, and can save the account later (⚙️ Account → pick a username and password) to keep your stats. A guest who logs out is gone for good.
@@ -182,7 +186,7 @@ Every file is in one folder, except the app icons, which are in the `icons/` fol
 | Files | Role |
 |---|---|
 | `index.js`, `auth.js`, `db.js`, `hub.js`, `match.js`, `bot.js` | Server (runs on Node.js, never sent to browsers) |
-| `config.js`, `world.js` | Shared by server and browser (breeds, guns, the 4 maps) |
+| `config.js`, `world.js` | Shared by server and browser (breeds, guns, the 8 maps) |
 | `index.html`, `style.css`, `app.js`, `game.js`, `touch.js`, `models.js`, `scene.js`, `audio.js`, `dom.js`, `pow.js` | Browser game (`pow.js` = sign-up puzzle) |
 | `icons/icon-192.png`, `icons/icon-512.png`, `icons/maskable-192.png`, `icons/maskable-512.png` | App icons (browser tab, home screen, Android app). The *maskable* ones fill the whole square, for Android's round and squircle icon shapes |
 | `settings.js` | Player settings (crosshair, FOV, sensitivity, graphics, sound) |

@@ -108,6 +108,79 @@ export const MAPS = {
       water: 0x45b3f0, skyTop: 0x3fa2ff, skyBottom: 0xe2f7ff, fog: 0xcdeeff, pineH: 0.33, pineL: 0.32, roundH: 0.24, roundL: 0.48,
       autumn: 0.05, bushH: 0.25, trunk: 0x8a5a33, flowers: true, minimapGrass: [140, 205, 90] },
   },
+  // ----- v2.7 themed maps -----
+  // theme: changes the ground and how props are drawn. Props are still the same obstacles
+  // (trees, rocks, bushes, huts), so collision, line of sight, hiding and climbing work everywhere.
+  kitchen: {
+    name: 'Giant Kitchen', emoji: '🍳', desc: 'Tiny cats in a huge kitchen! Hide under giant tables. No rain indoors.',
+    theme: 'kitchen', treeKind: 'table', rockKind: 'kitchen', bushKind: 'plant', climb: 'table', weathers: ['clear', 'fog', 'night'],
+    seed: 5151, half: 120, treeDensity: 0.5, pineRatio: 0, rocks: 85, bushes: 90, hills: 0, boxes: 26,
+    rivers: [{ name: 'Milk Spill', w: 3.6, pts: [[-130, -40], [-80, -30], [-45, -55], [-5, -35], [30, -50], [70, -20], [130, -35]] }],
+    ponds: [{ name: 'Sink Puddle', x: -55, z: 60, r: 11 }, { name: 'Juice Drip', x: 70, z: 60, r: 7 }],
+    pois: [
+      { name: 'Fridge Fort', x: -85, z: -85, r: 14 }, { name: 'Toaster Town', x: 60, z: -85, r: 13 },
+      { name: 'Cookie Jar', x: 0, z: 10, r: 14 }, { name: 'Oven Outpost', x: 85, z: 20, r: 13 },
+      { name: 'Fruit Bowl', x: -80, z: 15, r: 13 }, { name: 'Cereal Corner', x: 15, z: 85, r: 13 },
+      { name: 'Sink Puddle', x: -38, z: 78, r: 8, noHut: true },
+    ],
+    pal: { grassA: 0xfaf4e6, grassB: 0xc9a982, poi: 0xeadcc2, sand: 0xfffaf0, mud: 0xe8ecf5, rock: 0xd9573f, peak: 0xffffff,
+      water: 0xf4f7ff, skyTop: 0xf7e6c4, skyBottom: 0xfff6e8, fog: 0xfbefdb, pineH: 0.33, pineL: 0.3, roundH: 0.3, roundL: 0.42,
+      autumn: 0, bushH: 0.3, trunk: 0x9a6235, tiles: true, shedColors: [0xd9573f, 0x4a90d9, 0xf2c14e, 0x6abf69],
+      minimapGrass: [240, 232, 214], minimapTree: 'rgba(130,80,40,0.8)', glow: 0xcfe0ff },
+  },
+  beach: {
+    name: 'Sunny Beach', emoji: '🏖️', desc: 'Sand, palm trees and a big ocean to refill in. Climb the palms!',
+    theme: 'beach', treeKind: 'palm', rockKind: 'castle', bushKind: 'grass', climb: 'palm tree',
+    seed: 8080, half: 120, treeDensity: 0.45, pineRatio: 0, rocks: 60, bushes: 170, hills: 5, boxes: 12,
+    ocean: { x: 66, amp: 7 },
+    rivers: [{ name: 'Lagoon Creek', w: 3.4, pts: [[-130, -70], [-90, -55], [-50, -70], [-10, -40], [30, -55], [80, -45]] }],
+    ponds: [{ name: 'Tide Pool', x: -55, z: 55, r: 9 }],
+    pois: [
+      { name: 'Surf Shack', x: 30, z: 20, r: 13 }, { name: 'Crab Cove', x: 35, z: -95, r: 12 },
+      { name: 'Coconut Corner', x: -85, z: -15, r: 13 }, { name: 'Lifeguard Tower', x: 40, z: 80, r: 12 },
+      { name: 'Shell Market', x: -30, z: 5, r: 14 }, { name: 'Sandcastle Kingdom', x: -80, z: 90, r: 13 },
+      { name: 'Tide Pool', x: -40, z: 70, r: 8, noHut: true },
+    ],
+    pal: { grassA: 0xf5df9e, grassB: 0xebcf88, poi: 0xf8e6b5, sand: 0xd8bd7c, mud: 0xc7a76a, rock: 0xe9c97e, peak: 0xffffff,
+      water: 0x2fc4e0, skyTop: 0x2f9bff, skyBottom: 0xd9f6ff, fog: 0xc9efff, pineH: 0.3, pineL: 0.35, roundH: 0.27, roundL: 0.4,
+      autumn: 0, bushH: 0.2, trunk: 0xa0743f, shedColors: [0xff6b6b, 0x4ecdc4, 0xffd93d, 0xff9f1c],
+      minimapGrass: [240, 216, 150], minimapTree: 'rgba(40,140,60,0.7)' },
+  },
+  roofs: {
+    name: 'Rooftops', emoji: '🏙️', desc: 'Jump between city rooftops. Pools, chimneys and a gutter canal.',
+    theme: 'roof', treeKind: 'round', rockKind: 'chimney', bushKind: 'planter', climb: 'tree',
+    seed: 6262, half: 120, treeDensity: 0.12, pineRatio: 0, rocks: 95, bushes: 90, hills: 0, boxes: 18,
+    blocks: { cell: 24, steps: 3, stepH: 0.65 }, // max step 1.3 m: a cat jump
+    rivers: [{ name: 'Gutter Canal', w: 3, pts: [[-130, 10], [-70, 12], [-20, 5], [20, 14], [70, 6], [130, 12]] }],
+    ponds: [{ name: 'Rooftop Pool', x: 50, z: -55, r: 8 }, { name: 'Penthouse Pool', x: -60, z: 60, r: 7 }],
+    pois: [
+      { name: 'Pigeon Plaza', x: -60, z: -60, r: 13 }, { name: 'Antenna Alley', x: 80, z: 70, r: 13 },
+      { name: 'Skylight Square', x: 0, z: -40, r: 13 }, { name: 'Water Tower', x: 85, z: -90, r: 12 },
+      { name: 'Chimney Corner', x: -90, z: 25, r: 13 }, { name: 'Neon Nook', x: 20, z: 60, r: 13 },
+      { name: 'Penthouse Pool', x: -45, z: 75, r: 8, noHut: true },
+    ],
+    pal: { grassA: 0x9aa3ad, grassB: 0x8a939d, poi: 0xb8a990, sand: 0x7c858e, mud: 0x5d6670, rock: 0xb5523b, peak: 0xffffff,
+      water: 0x36b8f0, skyTop: 0x5aa7ff, skyBottom: 0xffe1c4, fog: 0xf3dccb, pineH: 0.33, pineL: 0.3, roundH: 0.28, roundL: 0.42,
+      autumn: 0, bushH: 0.3, trunk: 0x6b4a33, shedColors: [0x4a4f5a, 0x2e86de, 0xe55039, 0x78e08f],
+      minimapGrass: [150, 158, 168], minimapTree: 'rgba(40,110,50,0.8)' },
+  },
+  haunted: {
+    name: 'Haunted House', emoji: '🎃', desc: 'Always night! Dead trees, graves, glowing pumpkins and a spooky mansion.',
+    theme: 'haunted', treeKind: 'dead', rockKind: 'grave', bushKind: 'pumpkin', climb: 'dead tree', weathers: ['night'],
+    seed: 1313, half: 120, treeDensity: 0.85, pineRatio: 0, rocks: 120, bushes: 170, hills: 9, boxes: 12,
+    rivers: [{ name: 'Slime Swamp', w: 4.5, pts: [[40, -130], [25, -80], [50, -40], [20, 0], [45, 45], [15, 90], [35, 130]] }],
+    ponds: [{ name: 'Witch Pond', x: -60, z: -40, r: 11 }],
+    pois: [
+      { name: 'Spooky Mansion', x: -45, z: 30, r: 18, mansion: true }, { name: 'Graveyard', x: 80, z: -60, r: 15 },
+      { name: 'Witch Hut', x: -85, z: -80, r: 12 }, { name: 'Bat Cave', x: 85, z: 75, r: 12 },
+      { name: 'Pumpkin Patch', x: -20, z: -85, r: 14 }, { name: 'Ghost Gate', x: -85, z: 85, r: 12 },
+      { name: 'Witch Pond', x: -42, z: -58, r: 8, noHut: true },
+    ],
+    pal: { grassA: 0x55633f, grassB: 0x434f33, poi: 0x5f5240, sand: 0x6b5a45, mud: 0x2f3a24, rock: 0x8a8f99, peak: 0xffffff,
+      water: 0x5fd94a, skyTop: 0x2a1a4a, skyBottom: 0x6a4a7a, fog: 0x3a2a4a, pineH: 0.33, pineL: 0.3, roundH: 0.08, roundL: 0.3,
+      autumn: 0, bushH: 0.08, trunk: 0x3d302a, shedColors: [0x3b2a4a, 0x4a3b2a, 0x2a3b4a, 0x5a2a2a],
+      minimapGrass: [80, 95, 62], minimapTree: 'rgba(30,20,20,0.8)', glow: 0x3cff5a },
+  },
 };
 export const MAP_IDS = Object.keys(MAPS);
 
@@ -154,7 +227,10 @@ function buildWorld(id) {
     return { name: r.name, w: r.w, path: out };
   });
 
+  const OCEAN = def.ocean || null;
+  const shoreX = (z) => OCEAN.x + Math.sin(z * 0.045) * OCEAN.amp + Math.sin(z * 0.11 + 1) * 2;
   const RIVER_POINTS = [];
+  if (OCEAN) for (let z = -PLAY_HALF + 10; z < PLAY_HALF - 10; z += 12) RIVER_POINTS.push([Math.min(PLAY_HALF - 6, shoreX(z) + 4), z]);
   for (const r of RIVERS) for (let i = 0; i < r.path.length; i += 3) {
     const [x, z] = r.path[i];
     if (Math.abs(x) < PLAY_HALF - 4 && Math.abs(z) < PLAY_HALF - 4) RIVER_POINTS.push([x, z]);
@@ -174,10 +250,18 @@ function buildWorld(id) {
       const d = Math.hypot(x - p.x, z - p.z) - p.r;
       if (d < best) best = d;
     }
+    if (OCEAN) { const d = shoreX(z) - x; if (d < best) best = d; } // the sea fills everything east of the shore
     return best;
   }
 
-  const baseH = (x, z) => 1.2 + Math.pow(fbm(x * 0.018 + 50, z * 0.018 + 50, SEED), 1.6) * def.hills;
+  const BL = def.blocks;
+  // Rooftops: every building is a flat square block; neighbours differ by a jumpable step.
+  const blockStep = (x, z) => Math.floor(hash2(Math.floor(x / BL.cell), Math.floor(z / BL.cell), SEED) * BL.steps);
+  const blockShade = (x, z) => (BL ? hash2(Math.floor(x / BL.cell) + 9, Math.floor(z / BL.cell) - 9, SEED) : 0);
+  // distance to the nearest roof edge (for the light rim drawn along each roof)
+  const blockEdge = (x, z) => { if (!BL) return 99; const c = BL.cell, fx = ((x % c) + c) % c, fz = ((z % c) + c) % c; return Math.min(fx, c - fx, fz, c - fz); };
+  const baseH = BL ? (x, z) => 1.2 + blockStep(x, z) * BL.stepH
+    : (x, z) => 1.2 + Math.pow(fbm(x * 0.018 + 50, z * 0.018 + 50, SEED), 1.6) * def.hills;
   function heightRaw(x, z, wd) {
     let h = baseH(x, z);
     for (const p of POIS) {
@@ -236,6 +320,15 @@ function buildWorld(id) {
   const rnd = mulberry32(SEED * 3 + 1);
   for (const p of POIS) {
     if (p.noHut) continue;
+    if (p.mansion) { // one big spooky house instead of two huts
+      const x = p.x, z = p.z, w = 15, l = 11, rot = 0.3, y = heightRaw(x, z, waterDistRaw(x, z));
+      SHEDS.push({ x, z, w, l, rot, y, color: 0, big: true });
+      const c = Math.cos(rot), s = Math.sin(rot);
+      for (const [px, pz] of [[-w / 2, -l / 2], [w / 2, -l / 2], [-w / 2, l / 2], [w / 2, l / 2], [0, l / 2], [0, -l / 2]]) {
+        addObstacle({ x: x + px * c - pz * s, z: z + px * s + pz * c, r: 0.4, y0: y - 1, h: 7, kind: 'post' });
+      }
+      continue;
+    }
     for (let i = 0; i < 2; i++) {
       const a = rnd() * Math.PI * 2;
       const x = p.x + Math.cos(a + i * Math.PI) * p.r * 0.45, z = p.z + Math.sin(a + i * Math.PI) * p.r * 0.45;
@@ -265,7 +358,7 @@ function buildWorld(id) {
       const wd = waterDistRaw(x, z);
       if (wd < 3.5 || nearPoi(x, z, -2) || Math.max(Math.abs(x), Math.abs(z)) > HALF - 3) continue;
       const scale = 0.8 + rnd() * 0.7;
-      const type = rnd() < def.pineRatio ? 'pine' : 'round';
+      const type = def.treeKind || (rnd() < def.pineRatio ? 'pine' : 'round');
       const t = { x, z, r: 0.45 * scale, y0: heightRaw(x, z, wd) - 1, h: 9 * scale, kind: 'tree', type, scale, rot: rnd() * 6.28, hue: rnd() };
       TREES.push(t); addObstacle(t);
     }
@@ -385,7 +478,7 @@ function buildWorld(id) {
     id, def, name: def.name, pal: def.pal, MAP_HALF: HALF, PLAY_HALF, WATER_LEVEL, FLOAT_Y,
     RIVERS, PONDS, POIS, RIVER_POINTS, TREES, ROCKS, BUSHES, SHEDS, CRATES, OBSTACLES, BOXES,
     heightAt, waterDistAt, groundY, inWater, obstaclesNear, resolveCollision, pointBlocked, lineOfSight, poiNameAt,
-    bushAt, treeAt,
+    bushAt, treeAt, blockShade, blockEdge, theme: def.theme || 'wild', climbName: def.climb || 'tree',
     mulberry32,
   };
 }

@@ -316,6 +316,8 @@ function renderLobby() {
       }, el('span', { class: 'mapemoji', text: w.emoji }), el('b', { text: w.name }), el('span', { class: 'muted small', text: w.desc || '' })));
     }
     lob.append(el('h3', { text: isHost ? 'Choose the weather' : 'Weather' }), wx);
+    const forced = MAPS[l.map]?.weathers;
+    if (forced) lob.append(el('p', { class: 'muted small', text: `${MAPS[l.map].emoji} ${MAPS[l.map].name} only has: ${forced.map((w) => `${WEATHER[w].emoji} ${WEATHER[w].name}`).join(', ')}.` }));
   } else {
     const lvl = { easy: '😺 Easy', normal: '😼 Normal', hard: '😾 Hard' }[l.difficulty] || l.difficulty;
     lob.append(el('p', { class: 'muted', text: `🎲 Map: random · 🌦️ Weather: random · 🤖 Bots: ${lvl}` }));

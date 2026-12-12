@@ -114,7 +114,12 @@ export function buildWorld(scene, W, opts = {}) {
     pos.setY(i, h);
     const wd = W.waterDistAt(x, z);
     const n = (Math.sin(x * 0.21) * Math.cos(z * 0.17) + 1) * 0.5;
-    tmp.copy(cA).lerp(cB, n);
+    if (P.tiles) tmp.setRGB(1, 1, 1); // kitchen floor: the tile texture below gives the colour
+    else if (W.theme === 'roof') { // each roof its own shade, with a light rim along its edge
+      tmp.copy(cA).lerp(cB, n).offsetHSL(0, 0.05, (W.blockShade(x, z) - 0.5) * 0.22);
+      if (W.blockEdge(x, z) < 1.5) tmp.setHex(0xe4e7ea);
+    }
+    else tmp.copy(cA).lerp(cB, n);
     if (h > 22) tmp.lerp(rock, Math.min(1, (h - 22) / 8));
     if (h > 34) tmp.lerp(snow, Math.min(1, (h - 34) / 6));
     if (wd < 3.5) tmp.lerp(sand, 1 - Math.max(0, wd) / 3.5);
@@ -127,7 +132,19 @@ export function buildWorld(scene, W, opts = {}) {
   }
   tg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   tg.computeVertexNormals();
-  const terrain = new THREE.Mesh(tg, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() }));
+  const terrainMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
+  if (P.tiles) { // crisp checkered kitchen tiles, 8 m each
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'), hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
+    g.fillStyle = hex(P.grassA); g.fillRect(0, 0, 64, 64);
+    g.fillStyle = hex(P.grassB); g.fillRect(0, 0, 32, 32); g.fillRect(32, 32, 32, 32);
+    g.strokeStyle = 'rgba(0,0,0,0.12)'; g.lineWidth = 2; g.strokeRect(0, 0, 64, 64); g.strokeRect(0, 0, 32, 32); g.strokeRect(32, 32, 32, 32);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(SIZE / 16, SIZE / 16); t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = LOW ? 1 : 4;
+    terrainMat.map = t;
+  }
+  const terrain = new THREE.Mesh(tg, terrainMat);
   terrain.receiveShadow = true;
   world.add(terrain);
 
@@ -141,6 +158,9 @@ export function buildWorld(scene, W, opts = {}) {
   // ---------- trees ----------
   const pines = W.TREES.filter((t) => t.type === 'pine');
   const rounds = W.TREES.filter((t) => t.type === 'round');
+  const tables = W.TREES.filter((t) => t.type === 'table');
+  const palms = W.TREES.filter((t) => t.type === 'palm');
+  const deads = W.TREES.filter((t) => t.type === 'dead');
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s = new THREE.Vector3();
   const place = (dy, sx = 1, sy = 1) => (t, m) => {
     q.setFromAxisAngle(up, t.rot);
@@ -148,11 +168,43 @@ export function buildWorld(scene, W, opts = {}) {
     s.set(t.scale * sx, t.scale * sy, t.scale * sx);
     m.compose(v, q, s);
   };
+  const leafMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonGradient() });
   const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 7).translate(0, 1.3, 0);
   const trunkMat = toon(P.trunk);
-  world.add(makeInstanced(trunkGeo, trunkMat, W.TREES, place(0), null, 0.12));
+  world.add(makeInstanced(trunkGeo, trunkMat, [...pines, ...rounds], place(0), null, 0.12));
+  // Giant Kitchen: big round tables on one leg (climb the leg to hide under the top)
+  if (tables.length) {
+    const wood = toon(P.trunk);
+    world.add(makeInstanced(new THREE.CylinderGeometry(0.42, 0.55, 4.6, 10).translate(0, 2.0, 0), wood, tables, place(0), null, LOW ? 0 : 0.08));
+    world.add(makeInstanced(new THREE.CylinderGeometry(1.4, 1.6, 0.3, 12).translate(0, -0.2, 0), wood, tables, place(0), null, 0));
+    const topColor = (t, c) => c.set([0xffffff, 0xd9573f, 0x4a90d9, 0xf2c14e, 0xc98b4a][Math.floor(t.hue * 5)]);
+    world.add(makeInstanced(new THREE.CylinderGeometry(3.4, 3.4, 0.35, 20).translate(0, 4.5, 0), toon(0xffffff), tables, place(0), topColor, 0.04));
+  }
+  // Beach: curvy palm trees with drooping leaves and coconuts
+  if (palms.length) {
+    const tg = new THREE.CylinderGeometry(0.2, 0.34, 6.4, 8, 8).translate(0, 3.2, 0);
+    const tp = tg.attributes.position;
+    for (let i = 0; i < tp.count; i++) { const y = tp.getY(i); tp.setX(i, tp.getX(i) + (y * y) * 0.03); }
+    tg.computeVertexNormals();
+    world.add(makeInstanced(tg, toon(P.trunk), palms, place(0), null, LOW ? 0 : 0.1));
+    const palmColor = (t, c) => c.setHSL(0.27 + t.hue * 0.06, 0.62, 0.36 + t.hue * 0.08);
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      const fg = new THREE.SphereGeometry(1, 8, 4).scale(1.9, 0.12, 0.45).translate(1.7, 0, 0).rotateZ(-0.35).rotateY(a).translate(1.23, 6.3, 0);
+      world.add(makeInstanced(fg, leafMat, palms, place(0), palmColor, 0));
+    }
+    world.add(makeInstanced(new THREE.IcosahedronGeometry(0.42, 0).translate(1.23, 5.9, 0.2), toon(0x6b4a2a), palms, place(0), null, 0));
+  }
+  // Haunted House: bare, twisted dead trees
+  if (deads.length) {
+    const dm = toon(P.trunk);
+    world.add(makeInstanced(new THREE.CylinderGeometry(0.16, 0.42, 6.5, 6).translate(0, 3.2, 0), dm, deads, place(0), null, LOW ? 0 : 0.1));
+    for (const [rz, ry, y] of [[0.9, 0, 3.6], [-0.8, 1.9, 4.6], [0.75, 3.8, 5.6], [-0.6, 5.1, 2.8]]) {
+      const bg = new THREE.CylinderGeometry(0.06, 0.16, 2.6, 5).translate(0, 1.3, 0).rotateZ(rz).rotateY(ry).translate(0, y, 0);
+      world.add(makeInstanced(bg, dm, deads, place(0), null, 0));
+    }
+  }
   const pineColor = (t, c) => c.setHSL(P.pineH + t.hue * 0.06, P.snowCaps ? 0.4 : 0.55, P.pineL + t.hue * 0.1);
-  const leafMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonGradient() });
   const cone = (r, h, y) => new THREE.ConeGeometry(r, h, 8).translate(0, y, 0);
   world.add(makeInstanced(cone(2.3, 3.2, 3.4), leafMat, pines, place(0), pineColor, 0.08));
   world.add(makeInstanced(cone(1.8, 2.8, 4.9), leafMat, pines, place(0), pineColor, 0.08));
@@ -174,32 +226,91 @@ export function buildWorld(scene, W, opts = {}) {
   }
 
   // ---------- rocks ----------
-  const rockGeo = new THREE.DodecahedronGeometry(1, 0);
-  world.add(makeInstanced(rockGeo, toon(0xffffff), W.ROCKS, (r, m) => {
+  const rockKind = W.def.rockKind || 'rock';
+  const rockAt = (dy = 0, sx = 1, sy = 1) => (r, m) => {
     q.setFromAxisAngle(up, r.rot);
-    m.compose(v.set(r.x, r.y0 + 1 + r.s * 0.35, r.z), q, s.set(r.s, r.s * 0.8, r.s));
-  }, (r, c) => c.set(P.rock).offsetHSL(0, 0, (r.rot % 1) * 0.12 - 0.04), LOW ? 0 : 0.08));
+    m.compose(v.set(r.x, r.y0 + 1 + dy * r.s, r.z), q, s.set(r.s * sx, r.s * sy, r.s * sx));
+  };
+  const rockCol = (r, c) => c.set(P.rock).offsetHSL(0, 0, (r.rot % 1) * 0.12 - 0.04);
+  const OL = LOW ? 0 : 0.08;
+  if (rockKind === 'kitchen') { // giant mugs and cereal boxes
+    const mugs = W.ROCKS.filter((r, i) => i % 2 === 0), boxes = W.ROCKS.filter((r, i) => i % 2 === 1);
+    const mugCol = (r, c) => c.set([0xffffff, 0xd9573f, 0x4a90d9, 0x6abf69, 0xf2c14e][Math.floor((r.rot * 7) % 5)]);
+    world.add(makeInstanced(new THREE.CylinderGeometry(0.85, 0.8, 1.5, 14).translate(0, 0.75, 0), toon(0xffffff), mugs, rockAt(-0.6), mugCol, OL));
+    world.add(makeInstanced(new THREE.TorusGeometry(0.42, 0.12, 6, 12).translate(0.95, 0.8, 0), toon(0xffffff), mugs, rockAt(-0.6), mugCol, 0));
+    world.add(makeInstanced(new THREE.CylinderGeometry(0.72, 0.72, 0.05, 14).translate(0, 1.4, 0), toon(0x6b3f22), mugs, rockAt(-0.6), null, 0)); // cocoa
+    const boxCol = (r, c) => c.set([0xf2c14e, 0xd9573f, 0x4a90d9, 0x8e5cc2][Math.floor((r.rot * 5) % 4)]);
+    world.add(makeInstanced(new THREE.BoxGeometry(1.5, 2.1, 0.6).translate(0, 1.05, 0), toon(0xffffff), boxes, rockAt(-0.6), boxCol, OL));
+    world.add(makeInstanced(new THREE.BoxGeometry(1.0, 0.9, 0.62).translate(0, 1.2, 0.01), toon(0xffffff), boxes, rockAt(-0.6), null, 0)); // label
+  } else if (rockKind === 'castle') { // sandcastles
+    world.add(makeInstanced(new THREE.CylinderGeometry(0.95, 1.05, 1.0, 10).translate(0, 0.5, 0), toon(0xffffff), W.ROCKS, rockAt(-0.6), rockCol, OL));
+    for (const [x, z] of [[0.55, 0.55], [-0.55, 0.55], [0.55, -0.55], [-0.55, -0.55]]) {
+      world.add(makeInstanced(new THREE.CylinderGeometry(0.28, 0.3, 0.7, 8).translate(x, 1.3, z), toon(0xffffff), W.ROCKS, rockAt(-0.6), rockCol, 0));
+    }
+    world.add(makeInstanced(new THREE.ConeGeometry(0.45, 0.9, 8).translate(0, 1.6, 0), toon(0xffffff), W.ROCKS, rockAt(-0.6), rockCol, 0));
+    world.add(makeInstanced(new THREE.PlaneGeometry(0.4, 0.25).translate(0.2, 2.25, 0), toon(0xff5a5a), W.ROCKS, rockAt(-0.6), null, 0)); // flag
+  } else if (rockKind === 'chimney') { // brick chimneys and AC units
+    const ch = W.ROCKS.filter((r, i) => i % 3 !== 0), ac = W.ROCKS.filter((r, i) => i % 3 === 0);
+    world.add(makeInstanced(new THREE.BoxGeometry(1.2, 2.2, 1.2).translate(0, 1.1, 0), toon(0xffffff), ch, rockAt(-0.6, 0.9, 0.9), rockCol, OL));
+    world.add(makeInstanced(new THREE.BoxGeometry(1.4, 0.3, 1.4).translate(0, 2.2, 0), toon(0x3a3a3a), ch, rockAt(-0.6, 0.9, 0.9), null, 0));
+    world.add(makeInstanced(new THREE.BoxGeometry(1.8, 1.2, 1.3).translate(0, 0.6, 0), toon(0xd5dbe2), ac, rockAt(-0.6), null, OL));
+    world.add(makeInstanced(new THREE.CylinderGeometry(0.45, 0.45, 0.05, 12).rotateX(Math.PI / 2).translate(0, 0.65, 0.66), toon(0x4a4f5a), ac, rockAt(-0.6), null, 0));
+  } else if (rockKind === 'grave') { // gravestones
+    const gcol = (r, c) => c.set(P.rock).offsetHSL(0, 0, (r.rot % 1) * 0.15 - 0.08);
+    world.add(makeInstanced(new THREE.BoxGeometry(1.1, 1.3, 0.35).translate(0, 0.65, 0), toon(0xffffff), W.ROCKS, rockAt(-0.6, 0.85, 0.9), gcol, OL));
+    world.add(makeInstanced(new THREE.CylinderGeometry(0.55, 0.55, 0.35, 12, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).rotateY(Math.PI / 2).translate(0, 1.3, 0),
+      toon(0xffffff), W.ROCKS, rockAt(-0.6, 0.85, 0.9), gcol, 0));
+    world.add(makeInstanced(new THREE.BoxGeometry(0.9, 0.08, 0.05).translate(0, 1.0, 0.19), toon(0x4a4f5a), W.ROCKS, rockAt(-0.6, 0.85, 0.9), null, 0)); // RIP line
+  } else {
+    const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+    world.add(makeInstanced(rockGeo, toon(0xffffff), W.ROCKS, (r, m) => {
+      q.setFromAxisAngle(up, r.rot);
+      m.compose(v.set(r.x, r.y0 + 1 + r.s * 0.35, r.z), q, s.set(r.s, r.s * 0.8, r.s));
+    }, rockCol, OL));
+  }
 
   // ---------- bushes ----------
+  const bushKind = W.def.bushKind || 'bush';
+  const bushAt = (dy, sx, sy) => (b, m) => { q.identity(); m.compose(v.set(b.x, b.y + b.s * dy, b.z), q, s.set(b.s * sx, b.s * sy, b.s * sx)); };
+  const bushGreen = (b, c) => c.setHSL(P.bushH + b.hue * 0.08, 0.6, 0.36 + b.hue * 0.1);
+  if (bushKind === 'plant' || bushKind === 'planter') { // potted plants (kitchen) and roof planters
+    const potGeo = bushKind === 'plant' ? new THREE.CylinderGeometry(0.7, 0.5, 0.9, 10).translate(0, 0.45, 0) : new THREE.BoxGeometry(1.8, 0.7, 1.1).translate(0, 0.35, 0);
+    world.add(makeInstanced(potGeo, toon(bushKind === 'plant' ? 0xc8643b : 0x8a6d55), W.BUSHES, bushAt(0, 1, 1), null, LOW ? 0 : 0.08));
+    world.add(makeInstanced(new THREE.IcosahedronGeometry(1, 1), leafMat, W.BUSHES, bushAt(1.25, 1.05, 0.9), bushGreen, LOW ? 0 : 0.1));
+  } else if (bushKind === 'grass') { // tall beach dune grass
+    for (const [x, z, h] of [[0, 0, 1.8], [0.45, 0.2, 1.4], [-0.4, 0.3, 1.5], [0.1, -0.45, 1.6], [-0.3, -0.3, 1.2]]) {
+      world.add(makeInstanced(new THREE.ConeGeometry(0.35, h, 5).translate(x, h / 2, z), leafMat, W.BUSHES, bushAt(0, 1.1, 1), (b, c) => c.setHSL(0.17 + b.hue * 0.06, 0.55, 0.45), 0));
+    }
+  } else if (bushKind === 'pumpkin') { // glowing jack-o'-lanterns
+    const pm = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonGradient(), emissive: 0xff6a00, emissiveIntensity: 0.35 });
+    world.add(makeInstanced(new THREE.SphereGeometry(1, 12, 8).scale(1, 0.75, 1), pm, W.BUSHES, bushAt(0.5, 1, 1),
+      (b, c) => c.setHSL(0.07 + b.hue * 0.03, 0.95, 0.5), LOW ? 0 : 0.08));
+    world.add(makeInstanced(new THREE.CylinderGeometry(0.08, 0.12, 0.45, 5).translate(0, 0.85, 0), toon(0x3d6b2a), W.BUSHES, bushAt(0.5, 1, 1), null, 0));
+    const face = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+    for (const x of [-0.32, 0.32]) world.add(makeInstanced(new THREE.ConeGeometry(0.15, 0.22, 3).rotateX(Math.PI / 2).translate(x, 0.15, 0.94), face, W.BUSHES, bushAt(0.5, 1, 1), null, 0));
+    world.add(makeInstanced(new THREE.BoxGeometry(0.55, 0.1, 0.1).translate(0, -0.22, 0.95), face, W.BUSHES, bushAt(0.5, 1, 1), null, 0));
+  } else {
   const bushGeo = new THREE.IcosahedronGeometry(1, 1);
   world.add(makeInstanced(bushGeo, leafMat, W.BUSHES, (b, m) => {
     q.identity();
     m.compose(v.set(b.x, b.y + b.s * 0.45, b.z), q, s.set(b.s * 1.2, b.s * 0.8, b.s * 1.2));
   }, (b, c) => (P.autumn > 0.3 && b.hue > 0.55 ? c.setHSL(0.06 + b.hue * 0.05, 0.75, 0.45) : c.setHSL(P.bushH + b.hue * 0.08, P.snowCaps ? 0.25 : 0.6, (P.snowCaps ? 0.55 : 0.38) + b.hue * 0.1)), LOW ? 0 : 0.1));
+  }
   // flowers
-  const flowerList = (P.snowCaps || LOW ? [] : W.BUSHES.filter((b, i) => i % (P.flowers ? 1 : 2) === 0)).map((b, i) => ({ x: b.x + 2.3, z: b.z + 1.1, hue: b.hue, i }));
+  const flowerList = (P.snowCaps || LOW || W.theme !== 'wild' ? [] : W.BUSHES.filter((b, i) => i % (P.flowers ? 1 : 2) === 0)).map((b, i) => ({ x: b.x + 2.3, z: b.z + 1.1, hue: b.hue, i }));
   flowerList.forEach((f) => { f.y = W.heightAt(f.x, f.z); });
   world.add(makeInstanced(new THREE.SphereGeometry(0.14, 6, 4), toon(0xffffff), flowerList.filter((f) => W.waterDistAt(f.x, f.z) > 1), (f, m) => {
     m.compose(v.set(f.x, f.y + 0.12, f.z), q.identity(), s.set(1, 1, 1));
   }, (f, c) => c.setHSL([0.95, 0.13, 0.75, 0.0][f.i % 4], 0.85, 0.7)));
 
   // ---------- sheds ----------
-  const shedColors = [0xe74c3c, 0x3498db, 0xf1c40f, 0x9b59b6];
+  const shedColors = P.shedColors || [0xe74c3c, 0x3498db, 0xf1c40f, 0x9b59b6];
   for (const sh of W.SHEDS) {
     const g = new THREE.Group();
     g.position.set(sh.x, sh.y, sh.z);
     g.rotation.y = -sh.rot;
-    const wood = toon(0xb07a45), roofM = toon(shedColors[sh.color]);
+    if (sh.big) g.scale.set(1, 2, 1); // the haunted mansion is twice as tall
+    const wood = toon(W.theme === 'haunted' ? 0x5a4a3a : 0xb07a45), roofM = toon(shedColors[sh.color]);
     for (const [px, pz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.2, 0.3), wood);
       post.position.set(px * sh.w / 2, 1.4, pz * sh.l / 2);
@@ -283,7 +394,7 @@ export function buildWorld(scene, W, opts = {}) {
       scene.fog.color.setHex(0x161f45); scene.fog.near = 25; scene.fog.far = base.far * 0.6;
       hemi.intensity = 0.55; hemi.color.setHex(0x8fa6ff); sun.intensity = 0.75; sun.color.setHex(0xb9ccff);
       cloudMat.color.setHex(0x39406a);
-      water.material.emissive.setHex(0x1b8cff); water.material.emissiveIntensity = 0.75; // glowing water
+      water.material.emissive.setHex(P.glow ?? 0x1b8cff); water.material.emissiveIntensity = 0.75; // glowing water
       if (!flies) { flies = makeFlies(); fx.add(flies); }
       flies.visible = true;
     }
@@ -343,13 +454,15 @@ export function renderMinimap(W, size = 320) {
     let r = gr * shade, gg = gg0 * shade, b = gb * shade;
     if (h > 22) { r = 160; gg = 158; b = 148; }
     if (h > 34) { r = 240; gg = 244; b = 255; }
-    if (wd < 2.5 && wd >= 0) { r = 233; gg = 215; b = 154; }
+    if (W.pal.tiles && (Math.floor(x / 8) + Math.floor(z / 8)) & 1) { r *= 0.86; gg *= 0.82; b *= 0.76; }
+    if (W.theme === 'roof') { const k = W.blockEdge(x, z) < 1.5 ? 1.35 : 0.85 + W.blockShade(x, z) * 0.3; r *= k; gg *= k; b *= k; }
+    if (wd < 2.5 && wd >= 0 && W.theme === 'wild') { r = 233; gg = 215; b = 154; }
     if (h < -0.2) { r = (wc >> 16) & 255; gg = (wc >> 8) & 255; b = wc & 255; }
     const i = (py * size + px) * 4;
     img.data[i] = r; img.data[i + 1] = gg; img.data[i + 2] = b; img.data[i + 3] = 255;
   }
   g.putImageData(img, 0, 0);
-  g.fillStyle = W.pal.snowCaps ? 'rgba(40,80,60,0.6)' : W.pal.autumn > 0.3 ? 'rgba(150,70,20,0.55)' : 'rgba(30,90,40,0.55)';
+  g.fillStyle = W.pal.minimapTree || (W.pal.snowCaps ? 'rgba(40,80,60,0.6)' : W.pal.autumn > 0.3 ? 'rgba(150,70,20,0.55)' : 'rgba(30,90,40,0.55)');
   const k = size / SIZE;
   for (const t of W.TREES) g.fillRect((t.x + HALF) * k - 0.8, (t.z + HALF) * k - 0.8, 1.6, 1.6);
   g.fillStyle = 'rgba(120,70,30,0.9)';

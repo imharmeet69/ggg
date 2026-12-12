@@ -329,6 +329,10 @@ body.touch-mode .panel h1 { font-size: 1.5em; }
 .map-snow { background: linear-gradient(160deg, #e6f0ff, #fff 70%); }
 .map-autumn { background: linear-gradient(160deg, #ffe0b8, #fff 70%); }
 .map-meadow { background: linear-gradient(160deg, #fff6b8, #fff 70%); }
+.map-kitchen { background: linear-gradient(160deg, #ffe9d6, #fff 70%); }
+.map-beach { background: linear-gradient(160deg, #c9f1ff, #fff3cc 55%, #fff 80%); }
+.map-roofs { background: linear-gradient(160deg, #dfe4ea, #fff 70%); }
+.map-haunted { background: linear-gradient(160deg, #e2d4f5, #ffe1c2 60%, #fff 85%); }
 .map-random { background: linear-gradient(160deg, #eadcff, #fff 70%); }
 
 /* ---------- Respawn mode & Cat King ---------- */
