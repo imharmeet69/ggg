@@ -4,6 +4,7 @@ import { BREEDS, WEAPONS, WEAPON_IDS, ITEMS, PLAYER, RARITY_COLORS, TREAT_IDS } 
 import { makeCat, animateCat, makeGun, makeLootMesh, toon } from './models.js';
 import { sfx } from './audio.js';
 import { $, el, clear, show } from './dom.js';
+import { settings, applyCrosshair, buildSettings } from './settings.js';
 import { TouchControls, getControlMode, goFullscreenLandscape } from './touch.js';
 
 const SEND_RATE = 1 / 20;
@@ -46,7 +47,8 @@ export class Game {
     this.recoil = 0; this.bob = 0; this.hurtFlash = 0; this.stormFlash = 0;
     this.dead = false; this.ended = false; this.spectate = null;
     this.paused = false;
-    this.sens = Number(localStorage.getItem('cr_sens') || 0.0022);
+    this.sens = settings.sens;
+    this.baseFov = settings.fov;
     this.stepT = 0;
 
     for (const p of init.players) if (p.id !== this.myId) this.addRemote(p);
@@ -67,7 +69,7 @@ export class Game {
     this.buildViewmodel();
 
     camera.rotation.order = 'YXZ';
-    camera.fov = 75; camera.updateProjectionMatrix();
+    camera.fov = this.baseFov; camera.updateProjectionMatrix();
 
     this.touchMode = getControlMode() === 'mobile';
     this.setupHud();
@@ -136,6 +138,7 @@ export class Game {
   }
 
   setupHud() {
+    applyCrosshair($('#crosshair'));
     this.hud = {
       root: $('#hud'), alive: $('#alive'), kills: $('#mykills'), zone: $('#zoneinfo'), poi: $('#poi'),
       hpfill: $('#hpfill'), hptext: $('#hptext'), reserve: $('#reserve'), slots: $('#slots'), treats: $('#treats'),
@@ -218,17 +221,15 @@ export class Game {
   showPause() {
     const p = this.hud.pause;
     clear(p);
-    const sens = el('input', { type: 'range', min: '0.0006', max: '0.006', step: '0.0001', value: String(this.sens) });
-    sens.oninput = () => { this.sens = Number(sens.value); localStorage.setItem('cr_sens', sens.value); };
-    let tsens = null;
-    if (this.touch) {
-      tsens = el('input', { type: 'range', min: '0.002', max: '0.014', step: '0.0005', value: String(this.touch.sens) });
-      tsens.oninput = () => { this.touch.sens = Number(tsens.value); localStorage.setItem('cr_tsens', tsens.value); };
-    }
+    const onChange = () => {
+      this.sens = settings.sens; this.baseFov = settings.fov;
+      if (this.touch) this.touch.sens = settings.tsens;
+      applyCrosshair(this.hud.cross);
+    };
     p.append(el('div', { class: 'panel' },
       el('h1', { text: 'Paused' }),
       el('p', { class: 'muted', text: 'The match keeps going while you are paused!' }),
-      this.touch ? el('label', { class: 'field' }, 'Touch look sensitivity', tsens) : el('label', { class: 'field' }, 'Mouse sensitivity', sens),
+      buildSettings({ inGame: true, touch: !!this.touch, onChange }),
       el('div', { class: 'actions' },
         el('button', { class: 'btn', text: 'Resume', onclick: () => this.lock() }),
         el('button', { class: 'btn ghost', text: 'Leave match', onclick: () => this.leave() }))));
@@ -447,7 +448,13 @@ export class Game {
     setTimeout(() => row.remove(), 8000);
     if (m.k === this.myId && m.v !== this.myId) {
       sfx.kill();
-      setTimeout(() => sfx.meow(1 + Math.random() * 0.3), 150);
+      setTimeout(() => sfx.meow(this.myBreed), 150); // your cat's own meow
+    } else if (m.k && m.k !== this.myId) {
+      // hear the winner's meow, quieter the farther away it is
+      const r = this.remotes.get(m.k);
+      if (r) { const d = Math.hypot(r.x - this.pos.x, r.z - this.pos.z); if (d < 45) setTimeout(() => sfx.meow(r.info.breed, 0.7 * (1 - d / 45)), 150); }
+    }
+    if (m.k === this.myId && m.v !== this.myId) {
       this.centerMsg(`You soaked ${victim}! 💦`, 1800);
     }
     if (this.spectate === m.v) setTimeout(() => this.cycleSpectate(), 1500);
@@ -460,7 +467,7 @@ export class Game {
     this.aiming = false;
     this.lives = m.lives;
     if (this.vmGun) this.vm.visible = false;
-    sfx.meow(0.7);
+    sfx.meow(0.7, 0.8); // a sad, low meow
     const by = m.killer ? `Soaked by ${this.nameOf(m.killer)}` : 'The Bath Storm got you.';
     // Watch the cat that got you while you wait.
     this.spectate = m.killer && m.killer !== this.myId ? m.killer : null;
@@ -516,7 +523,7 @@ export class Game {
     show(this.hud.death, false);
     this.shieldUntil = performance.now() + (m.shield || 0) * 1000;
     this.centerMsg(`Back in the fight! ${this.livesText()}  🛡️ ${m.shield}s shield`, 2200);
-    sfx.meow(1.1);
+    sfx.meow(this.myBreed);
   }
 
   cycleSpectate() {
@@ -836,7 +843,8 @@ export class Game {
     // FOV for aiming / scope
     const w = this.me.slots[this.me.slot];
     const scope = this.aiming && w && WEAPONS[w.type].scope;
-    const targetFov = scope ? 20 : this.aiming ? 58 : this.sprinting ? 82 : 75;
+    const F = this.baseFov; // 🎛️ Settings → FOV (75 by default)
+    const targetFov = scope ? 20 : this.aiming ? F * 0.77 : this.sprinting ? F + 7 : F;
     if (Math.abs(cam.fov - targetFov) > 0.1) { cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 12); cam.updateProjectionMatrix(); }
     show(this.hud.scope, !!scope);
     this.hud.cross.classList.toggle('hidden', !!scope);

@@ -16,7 +16,7 @@ export const PLAYER = {
 };
 
 // Shown in the menu and in /api/version, so you can see which version a server runs.
-export const GAME_VERSION = '2.4.0';
+export const GAME_VERSION = '2.5.0';
 
 // Respawn mode: every cat has a few lives. Most soaks at the end = Cat King.
 export const LIVES = 5;
@@ -34,48 +34,56 @@ export const MATCH_TIME = 420;    // the match ends after 7 minutes (or when one
 // Five playable cat breeds.
 export const BREEDS = {
   tabby: {
+    meow: { p: 1.0, len: 1.0, wob: 0.3 },
     name: 'Tabby', hp: 100, speed: 1.0, scale: 1.0, reserveMul: 1, reloadMul: 1, healMul: 1,
     desc: 'Balanced all-rounder. Good at everything.',
     perk: 'No weaknesses',
     colors: { body: 0xe8a04a, dark: 0x9a5a22, belly: 0xfff1d6, eye: 0x6fcf3f, nose: 0xff8fa3 },
   },
   siamese: {
+    meow: { p: 1.15, len: 1.35, wob: 0.6, nasal: 0.9 },
     name: 'Siamese', hp: 85, speed: 1.14, scale: 0.95, reserveMul: 1, reloadMul: 1, healMul: 1,
     desc: 'Sleek and speedy. Hard to hit, easy to soak.',
     perk: '+14% move speed',
     colors: { body: 0xf3e6cc, dark: 0x5a3b2a, belly: 0xfffaf0, eye: 0x4fb3ff, nose: 0x6b4a3a },
   },
   persian: {
+    meow: { p: 0.92, len: 1.2, wob: 0.15 },
     name: 'Persian', hp: 125, speed: 0.9, scale: 1.05, reserveMul: 1, reloadMul: 1, healMul: 1,
     desc: 'So fluffy it takes ages to get soaked.',
     perk: '+25% dry meter',
     colors: { body: 0xf5f5f7, dark: 0xb9b9c6, belly: 0xffffff, eye: 0xf0a020, nose: 0xffa0b4 },
   },
   mainecoon: {
+    meow: { p: 0.68, len: 1.4, wob: 0.25, growl: 0.35 },
     name: 'Maine Coon', hp: 110, speed: 0.96, scale: 1.15, reserveMul: 1.5, reloadMul: 1, healMul: 1,
     desc: 'Big, bushy, and carries extra water.',
     perk: '+50% water reserve',
     colors: { body: 0x7a5236, dark: 0x3e2716, belly: 0xe9d6bd, eye: 0xd9c13a, nose: 0x3a2418 },
   },
   sphynx: {
+    meow: { p: 1.45, len: 0.7, wob: 0.5, nasal: 0.4 },
     name: 'Sphynx', hp: 90, speed: 1.06, scale: 0.95, reserveMul: 1, reloadMul: 0.6, healMul: 1.3,
     desc: 'No fur to dry, so it reloads and heals fast.',
     perk: 'Fast reload, +30% healing',
     colors: { body: 0xf2bfa8, dark: 0xd99883, belly: 0xf8d3c3, eye: 0x7de0b0, nose: 0xe87d8c },
   },
   bengal: {
+    meow: { p: 0.85, len: 0.8, wob: 0.1, growl: 0.2 },
     name: 'Bengal', hp: 95, speed: 1.1, scale: 1.0, reserveMul: 1, reloadMul: 0.85, healMul: 1,
     desc: 'A spotty little leopard. Quick feet, quick paws.',
     perk: '+10% speed, 15% faster reload',
     colors: { body: 0xe9a93c, dark: 0x5a3414, belly: 0xfbe6b8, eye: 0x9ad13a, nose: 0xc76a5a },
   },
   ragdoll: {
+    meow: { p: 1.05, len: 1.5, wob: 0.2 },
     name: 'Ragdoll', hp: 115, speed: 0.94, scale: 1.08, reserveMul: 1, reloadMul: 1, healMul: 1.4,
     desc: 'Big, floppy and relaxed. Treats work wonders on it.',
     perk: '+15% dry meter, +40% healing',
     colors: { body: 0xf7f1e6, dark: 0x8a7a92, belly: 0xffffff, eye: 0x3f8cff, nose: 0xf2a0b0 },
   },
   blackcat: {
+    meow: { p: 0.78, len: 1.1, wob: 0.35, growl: 0.7 },
     name: 'Black Cat', hp: 88, speed: 1.08, scale: 0.88, reserveMul: 1, reloadMul: 1, healMul: 1,
     desc: 'A shadow in the trees. The smallest cat is the hardest to hit.',
     perk: 'Smallest target, +8% speed',

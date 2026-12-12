@@ -4,7 +4,8 @@ import { BREEDS, BREED_IDS, MAX_PLAYERS, GAME_VERSION } from './config.js';
 import { makeCat, animateCat, makeGun } from './models.js';
 import { buildWorld, renderMinimap } from './scene.js';
 import { Game } from './game.js';
-import { sfx, unlockAudio, setVolume, getVolume } from './audio.js';
+import { sfx, unlockAudio, startMusic, stopMusic } from './audio.js';
+import { settings, buildSettings } from './settings.js';
 import { $, $$, el, clear, show, toast } from './dom.js';
 import { solveChallenge } from './pow.js';
 import { MAPS, MAP_IDS, getWorld } from './world.js';
@@ -175,6 +176,7 @@ function onMessage(m) {
 async function enterMenu(user) {
   state.user = user; state.kicked = false;
   showScreen('menu');
+  startMusic();
   renderProfile();
   renderBreeds();
   renderLobby();
@@ -232,7 +234,7 @@ function renderBreeds() {
 }
 
 async function chooseBreed(id) {
-  sfx.click();
+  sfx.meow(id); // every breed has its own meow
   const old = state.user.breed;
   state.user.breed = id;
   renderBreeds();
@@ -488,9 +490,13 @@ function setupMenuButtons() {
   };
   for (const b of $$('#controls-mode button')) b.onclick = () => { sfx.click(); setControlSetting(b.dataset.mode); renderControls(); };
   renderControls();
-  const vol = $('#volume');
-  vol.value = String(getVolume());
-  vol.oninput = () => setVolume(Number(vol.value));
+  $('#btn-settings').onclick = () => {
+    sfx.click();
+    const body = clear($('#settings-body'));
+    body.append(buildSettings({ touch: detectTouchDevice() ? 'both' : false }));
+    show($('#settings'), true);
+  };
+  $('#settings-close').onclick = () => show($('#settings'), false);
 }
 
 function renderControls() {
@@ -506,12 +512,21 @@ function renderControls() {
 
 // ---------- Game ----------
 function ensureCtx() {
-  if (state.ctx) return state.ctx;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  const lowPower = detectTouchDevice();
-  renderer.setPixelRatio(Math.min(lowPower ? 1.25 : 1.5, devicePixelRatio));
+  const quality = settings.quality; // 'high' or 'low' (🎛️ Settings → Graphics)
+  if (state.ctx && state.ctx.quality === quality) return state.ctx;
+  if (state.ctx) { // graphics setting changed: rebuild the 3D engine
+    state.ctx.env?.dispose();
+    state.ctx.renderer.dispose();
+    state.ctx.renderer.domElement.remove();
+    removeEventListener('resize', state.ctx.onResize);
+    state.ctx = null;
+  }
+  const low = quality === 'low';
+  const renderer = new THREE.WebGLRenderer({ antialias: !low, powerPreference: low ? 'low-power' : 'high-performance' });
+  const lowPower = detectTouchDevice() || low;
+  renderer.setPixelRatio(low ? Math.min(1, devicePixelRatio) * (Math.min(innerWidth, innerHeight) < 500 ? 0.8 : 1) : Math.min(lowPower ? 1.25 : 1.5, devicePixelRatio));
   renderer.setSize(innerWidth, innerHeight);
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.id = 'view';
@@ -519,11 +534,12 @@ function ensureCtx() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.08, 600);
   scene.add(camera);
-  addEventListener('resize', () => {
+  const onResize = () => {
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  });
-  state.ctx = { renderer, scene, camera, env: null, minimapImg: null, lowPower };
+  };
+  addEventListener('resize', onResize);
+  state.ctx = { renderer, scene, camera, env: null, minimapImg: null, lowPower, quality, onResize };
   return state.ctx;
 }
 
@@ -534,7 +550,7 @@ function useMap(mapId) {
   if (ctx.env && ctx.env.mapId === id) return ctx;
   if (ctx.env) ctx.env.dispose();
   const W = getWorld(id);
-  ctx.env = buildWorld(ctx.scene, W);
+  ctx.env = buildWorld(ctx.scene, W, { low: ctx.quality === 'low' });
   if (ctx.lowPower) ctx.env.sun.shadow.mapSize.set(1024, 1024);
   ctx.minimapImg = renderMinimap(W, 320);
   ctx.world = W;
@@ -542,6 +558,7 @@ function useMap(mapId) {
 }
 
 function startGame(init) {
+  stopMusic();
   const ctx = useMap(init.map);
   if (state.game) state.game.dispose();
   applyBodyClass();
@@ -553,11 +570,14 @@ function exitGame() {
   if (state.game) { state.game.dispose(); state.game = null; }
   show($('#hud'), false);
   showScreen('menu');
+  startMusic();
   renderLobby(); loadFriends(); refreshMe();
 }
 
 // ---------- boot ----------
 async function boot() {
+  addEventListener('pointerdown', () => unlockAudio(), { capture: true });
+  addEventListener('keydown', () => unlockAudio(), { capture: true });
   setupAuth();
   setupPasswordToggles();
   setupMenuButtons();

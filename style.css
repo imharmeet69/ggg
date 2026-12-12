@@ -139,8 +139,20 @@ body.touch-mode .panel .actions { bottom: -16px; margin: 8px -18px -16px; }
 #scope::before, #scope::after { content: ""; position: absolute; background: #111; }
 #scope::before { left: 50%; top: 18vh; bottom: 18vh; width: 2px; }
 #scope::after { top: 50%; left: 30vw; right: 30vw; height: 2px; }
-#crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px var(--ink); }
-#crosshair::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; background: #fff; border-radius: 50%; transform: translate(-50%, -50%); }
+#crosshair { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+/* Crosshair styles (🎛️ Settings): --xh-color and --xh-size are set from settings.js */
+#crosshair, .xh { --c: var(--xh-color, #fff); --s: var(--xh-size, 22px); width: var(--s); height: var(--s); pointer-events: none; }
+.xh { position: relative; }
+#crosshair.xh-circle, .xh.xh-circle { border: 3px solid var(--c); border-radius: 50%; box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 1px rgba(0,0,0,.35); }
+#crosshair.xh-circle::after, .xh.xh-circle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; background: var(--c); border-radius: 50%; transform: translate(-50%, -50%); }
+#crosshair.xh-dot, .xh.xh-dot { width: calc(var(--s) * 0.3); height: calc(var(--s) * 0.3); background: var(--c); border-radius: 50%; box-shadow: 0 0 0 2px var(--ink); }
+#crosshair.xh-cross::before, #crosshair.xh-cross::after, .xh.xh-cross::before, .xh.xh-cross::after,
+#crosshair.xh-t::before, #crosshair.xh-t::after, .xh.xh-t::before, .xh.xh-t::after {
+  content: ""; position: absolute; background: var(--c); box-shadow: 0 0 0 1.5px var(--ink); border-radius: 2px; }
+#crosshair.xh-cross::before, .xh.xh-cross::before { left: 0; right: 0; top: 50%; height: 3px; transform: translateY(-50%); }
+#crosshair.xh-cross::after, .xh.xh-cross::after { top: 0; bottom: 0; left: 50%; width: 3px; transform: translateX(-50%); }
+#crosshair.xh-t::before, .xh.xh-t::before { left: 0; right: 0; top: 50%; height: 3px; transform: translateY(-50%); }
+#crosshair.xh-t::after, .xh.xh-t::after { top: 50%; bottom: 0; left: 50%; width: 3px; transform: translateX(-50%); }
 #hitmarker { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%) rotate(45deg); opacity: 0; }
 #hitmarker::before, #hitmarker::after { content: ""; position: absolute; background: #fff; box-shadow: 0 0 0 2px var(--ink); }
 #hitmarker::before { left: 15px; top: 0; width: 4px; height: 34px; }
@@ -374,3 +386,21 @@ body.in-game .version-tag { display: none; }
 /* Quick Play bot level picker */
 .bot-pick { margin: 4px 0 10px; }
 .bot-pick .seg button.active { background: var(--blue, #5ec8ff); color: var(--ink); }
+
+/* 🎛️ Settings panel */
+#settings .panel { max-width: 560px; width: min(560px, 94vw); }
+.settings h3 { margin: 16px 0 6px; }
+.settings .set-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0; }
+.settings .set-row > span:first-child { min-width: 150px; font-weight: 800; }
+.settings .set-slider { display: inline-flex; align-items: center; gap: 8px; flex: 1; min-width: 160px; }
+.settings .set-slider input { flex: 1; }
+.settings .set-val { min-width: 46px; font-weight: 800; text-align: right; }
+.settings input[type=checkbox] { width: 22px; height: 22px; }
+.set-xh { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.set-xh-ctl { flex: 1; min-width: 240px; }
+.xh-preview { width: 92px; height: 92px; border-radius: 14px; border: 3px solid var(--ink); display: grid; place-items: center;
+  background: linear-gradient(#7fc4ff, #5ec8ff 55%, #6fd14f 55%); }
+.swatches { display: inline-flex; gap: 6px; }
+.swatch-btn { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--ink); cursor: pointer; }
+.swatch-btn.active { outline: 3px solid var(--pink); outline-offset: 2px; }
+#pause .panel { max-height: 92vh; overflow-y: auto; }

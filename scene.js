@@ -48,7 +48,9 @@ function waterTexture(color = 0x3aa8ee, repeat = 40) {
 
 // Builds one map's scene. Everything added is tracked so switching maps can
 // remove it again with env.dispose().
-export function buildWorld(scene, W) {
+// opts.low = Low graphics (🎛️ Settings): shorter view, no small-prop outlines, no flowers.
+export function buildWorld(scene, W, opts = {}) {
+  const LOW = !!opts.low;
   const P = W.pal;
   const HALF = W.MAP_HALF;
   const SIZE = HALF * 2;
@@ -59,7 +61,7 @@ export function buildWorld(scene, W) {
 
   // ---------- sky & light ----------
   scene.background = new THREE.Color(P.skyBottom);
-  scene.fog = new THREE.Fog(P.fog, 60, Math.max(200, SIZE * 0.95));
+  scene.fog = new THREE.Fog(P.fog, LOW ? 45 : 60, Math.max(200, SIZE * 0.95) * (LOW ? 0.7 : 1));
   const skyGeo = new THREE.SphereGeometry(450, 24, 12);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
@@ -176,16 +178,16 @@ export function buildWorld(scene, W) {
   world.add(makeInstanced(rockGeo, toon(0xffffff), W.ROCKS, (r, m) => {
     q.setFromAxisAngle(up, r.rot);
     m.compose(v.set(r.x, r.y0 + 1 + r.s * 0.35, r.z), q, s.set(r.s, r.s * 0.8, r.s));
-  }, (r, c) => c.set(P.rock).offsetHSL(0, 0, (r.rot % 1) * 0.12 - 0.04), 0.08));
+  }, (r, c) => c.set(P.rock).offsetHSL(0, 0, (r.rot % 1) * 0.12 - 0.04), LOW ? 0 : 0.08));
 
   // ---------- bushes ----------
   const bushGeo = new THREE.IcosahedronGeometry(1, 1);
   world.add(makeInstanced(bushGeo, leafMat, W.BUSHES, (b, m) => {
     q.identity();
     m.compose(v.set(b.x, b.y + b.s * 0.45, b.z), q, s.set(b.s * 1.2, b.s * 0.8, b.s * 1.2));
-  }, (b, c) => (P.autumn > 0.3 && b.hue > 0.55 ? c.setHSL(0.06 + b.hue * 0.05, 0.75, 0.45) : c.setHSL(P.bushH + b.hue * 0.08, P.snowCaps ? 0.25 : 0.6, (P.snowCaps ? 0.55 : 0.38) + b.hue * 0.1)), 0.1));
+  }, (b, c) => (P.autumn > 0.3 && b.hue > 0.55 ? c.setHSL(0.06 + b.hue * 0.05, 0.75, 0.45) : c.setHSL(P.bushH + b.hue * 0.08, P.snowCaps ? 0.25 : 0.6, (P.snowCaps ? 0.55 : 0.38) + b.hue * 0.1)), LOW ? 0 : 0.1));
   // flowers
-  const flowerList = (P.snowCaps ? [] : W.BUSHES.filter((b, i) => i % (P.flowers ? 1 : 2) === 0)).map((b, i) => ({ x: b.x + 2.3, z: b.z + 1.1, hue: b.hue, i }));
+  const flowerList = (P.snowCaps || LOW ? [] : W.BUSHES.filter((b, i) => i % (P.flowers ? 1 : 2) === 0)).map((b, i) => ({ x: b.x + 2.3, z: b.z + 1.1, hue: b.hue, i }));
   flowerList.forEach((f) => { f.y = W.heightAt(f.x, f.z); });
   world.add(makeInstanced(new THREE.SphereGeometry(0.14, 6, 4), toon(0xffffff), flowerList.filter((f) => W.waterDistAt(f.x, f.z) > 1), (f, m) => {
     m.compose(v.set(f.x, f.y + 0.12, f.z), q.identity(), s.set(1, 1, 1));

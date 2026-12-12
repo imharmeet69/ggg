@@ -21,6 +21,8 @@ An online, cartoon-style first-person **battle royale** where the players are **
 - **Water guns:** Squirt Pistol, Splash Rifle (auto), Super Soaker (shotgun), Hydro Sniper (scope), and Balloon Lobber (splash damage). Each gun has a see-through tank that shows how much water is left.
 - **Water:** guns get filled at **rivers**. Stand in the water and press **R** to fill up for free, and your reserve tops up on its own. **Water bottles** found as loot let you carry spare water.
 - **Healing treats:** 🐟 Fish Treat (+20), 🥫 Tuna Can (+50), 🍪 Catnip Cookie (+30 and a speed boost).
+- **🎛️ Settings:** crosshair style (circle, dot, cross, T), colour and size with a live preview; field of view (60–100°); mouse and touch sensitivity; graphics quality Auto / High / **Low** for old phones (no shadows, shorter view, fewer details); sound and music volume. Saved on your device, and also in the pause menu during a match.
+- **Cat voices & menu music:** every breed has its own meow (the Maine Coon is deep, the Sphynx squeaky, the Black Cat growly…). You hear it when you pick your cat, soak someone or respawn, and nearby cats meow too. A cheerful chiptune plays in the menu (turn it off in Settings).
 - **Bot level in Quick Play:** pick 😺 Easy, 😼 Normal or 😾 Hard above the Quick Play button (remembered on your device). You're matched with players who picked the same level. In private lobbies the host picks it.
 - **Private lobby Ready check & Kick:** players press ✅ I'm ready!, the match can only start once everyone is ready, and the host can kick anyone (they can't rejoin unless re-invited).
 - **Installable app & Android APK:** add it to your home screen, or build an Android APK with PWABuilder (see *Make an Android APK* below).
@@ -180,6 +182,7 @@ Every file is in one folder, except the app icons, which are in the `icons/` fol
 | `config.js`, `world.js` | Shared by server and browser (breeds, guns, the 4 maps) |
 | `index.html`, `style.css`, `app.js`, `game.js`, `touch.js`, `models.js`, `scene.js`, `audio.js`, `dom.js`, `pow.js` | Browser game (`pow.js` = sign-up puzzle) |
 | `icons/icon-192.png`, `icons/icon-512.png`, `icons/maskable-192.png`, `icons/maskable-512.png` | App icons (browser tab, home screen, Android app). The *maskable* ones fill the whole square, for Android's round and squircle icon shapes |
+| `settings.js` | Player settings (crosshair, FOV, sensitivity, graphics, sound) |
 | `manifest.json`, `sw.js`, `sw-register.js` | Make the game an installable app (PWA): the app's name, icons, screenshots and colours, plus a service worker so PWABuilder can build the Android APK |
 | `icons/screenshot-*.png` | Screenshots shown in the app-install dialog and by PWABuilder |
 | `setup-oracle.sh` | One-command server install for Oracle Cloud / Ubuntu |
